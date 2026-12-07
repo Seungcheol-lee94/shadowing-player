@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쉐도잉 플레이어</title>
+<meta name="theme-color" content="#121417">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE everyday study tool, calm and focused
+   IDEA a tape deck: the 2-minute segment is the tape, sentences are tracks on it
+   PICTURE the video itself, under it a segment strip with sentence ticks and the playhead
+   COLOUR near-black deck band, white page, signal red for play/record, amber for sound marks
+   TYPE IBM Plex Sans KR for text, IBM Plex Mono for times and sound spellings
+   LAYOUT phone: deck (video + strip + controls) sticky on top, mode chips, then sentence cards */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1013);--ink:light-dark(#15171a,#e9ecef);--mute:light-dark(#5f6670,#98a1ab);--line:light-dark(#e3e6ea,#262a30);--card:light-dark(#f6f7f9,#171a1e);--deck:#121417;--deckInk:#f2f3f5;--red:#e5372b;--amber:light-dark(#a35a00,#f0a63c);--amberSoft:light-dark(#fff1dc,#33250f);--ok:light-dark(#1f7a45,#5cc47d);--miss:light-dark(#c42a1e,#ff7b6e)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+button,select,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.deck{position:sticky;top:0;z-index:5;background:var(--deck);color:var(--deckInk);padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left))}
+.wrap{max-width:760px;margin:0 auto}
+.top{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.top h1{font-size:15px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top select{background:#22262b;border:1px solid #343a41;border-radius:8px;padding:6px 8px;font-size:14px;color:var(--deckInk)}
+.vid{position:relative;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+.vid iframe,.vid>div{position:absolute;inset:0;width:100%;height:100%}
+.vid.mini{aspect-ratio:auto;height:0}
+.strip{position:relative;height:28px;margin:10px 0 6px;background:#22262b;border-radius:6px;touch-action:none}
+.strip i{position:absolute;top:6px;bottom:6px;width:2px;background:#4a5058;border-radius:1px}
+.strip i.on{background:var(--amber)}
+.strip b{position:absolute;top:0;bottom:0;width:3px;background:var(--red);border-radius:2px;box-shadow:0 0 0 3px #e5372b33}
+.times{display:flex;justify-content:space-between;font:12px "IBM Plex Mono",monospace;color:#9aa2ab}
+.ctrl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:8px}
+.ctrl button{height:44px;border-radius:10px;border:1px solid #343a41;background:#1c2024;color:var(--deckInk);font-size:15px}
+.ctrl button.on{background:var(--deckInk);color:var(--deck);border-color:var(--deckInk)}
+.ctrl .play{background:var(--red);border-color:var(--red);font-size:18px}
+main{padding:12px max(16px,env(safe-area-inset-right)) 80px max(16px,env(safe-area-inset-left))}
+.modes{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.modes button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 12px;font-size:14px}
+.modes button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.modes button small{color:var(--mute);margin-left:4px}
+.modes button.on small{color:inherit;opacity:.7}
+.task{margin:12px 0;padding:12px 14px;border-left:3px solid var(--red);background:var(--card);border-radius:0 10px 10px 0}
+.task b{display:block;font-size:17px;margin-bottom:2px}
+.task p{margin:0;color:var(--mute);font-size:15px}
+h2{font-size:17px;margin:22px 0 8px}
+.sents{display:flex;flex-direction:column;gap:6px}
+.s{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:left;width:100%}
+.s .tc{font:12px "IBM Plex Mono",monospace;color:var(--mute);padding-top:3px;white-space:nowrap}
+.s .tx{font-size:17px;line-height:1.5}
+.s .who{grid-column:2;font-size:12px;color:var(--mute)}
+.s.cur{border-color:var(--red);box-shadow:inset 3px 0 0 var(--red)}
+.s.hide .tx{filter:blur(6px);user-select:none}
+.s.hide.peek .tx{filter:none}
+.nudge{display:none;grid-column:1/-1;gap:6px;margin-top:4px}
+.s.cur .nudge{display:flex}
+.nudge span{font-size:13px;color:var(--mute);align-self:center;margin-right:auto}
+.nudge button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;font-size:13px;min-height:36px}
+.pts{display:grid;gap:8px}
+.pt{padding:10px 12px;background:var(--amberSoft);border-radius:10px}
+.pt .en{font:15px "IBM Plex Mono",monospace}
+.pt .so{font:14px "IBM Plex Mono",monospace;color:var(--amber)}
+.pt .ko{font-size:14px;color:var(--mute)}
+textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--bg);font-size:16px;line-height:1.5}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:500}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.note{font-size:14px;color:var(--mute)}
+.score{font:700 clamp(40px,12vw,64px)/1 "IBM Plex Mono",monospace;margin:8px 0}
+.diff{font-size:17px;line-height:1.9}
+.diff .m{color:var(--miss);text-decoration:underline wavy;text-underline-offset:4px}
+.diff .f{background:var(--amberSoft)}
+.empty{padding:16px;border:1px dashed var(--line);border-radius:10px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--red);height:32px}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:500;min-height:36px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="deck"><div class="wrap">
+  <div class="top"><h1 id="ttl">쉐도잉 플레이어</h1><select id="wk" aria-label="주차"></select></div>
+  <div class="vid" id="vidbox"><div id="yt"></div></div>
+  <div class="strip" id="strip" aria-label="구간 위치"></div>
+  <div class="times"><span id="tNow">0:00</span><span id="tSeg"></span></div>
+  <div class="ctrl">
+    <button id="bStart" aria-label="구간 처음으로">⏮</button>
+    <button id="bBack" aria-label="3초 뒤로">−3s</button>
+    <button id="bPlay" class="play" aria-label="재생/일시정지">▶</button>
+    <button id="bLoop" class="on" aria-label="구간 반복">🔁</button>
+    <button id="bOne" aria-label="한 문장 반복">1문장</button>
+    <button id="bRate" aria-label="재생 속도">1.0×</button>
+  </div>
+</div></div>
+
+<main class="wrap">
+  <div class="modes" id="modes"></div>
+  <div class="task" id="task"></div>
+  <div id="panel"></div>
+  <h2 id="sentH">문장</h2>
+  <div class="sents" id="sents"></div>
+  <details id="setup">
+    <summary>스크립트 붙여넣기 · 시간 맞추기</summary>
+    <p class="note">lexfridman.com 트랜스크립트에서 이 구간 앞뒤를 넉넉히 복사해 붙이세요. (01:10:01) 같은 시간 표시가 있으면 구간 안 문장만 골라 시간을 자동으로 잡아요. 스크립트는 이 폰 브라우저에만 저장돼요.</p>
+    <p class="row"><a id="trLink" target="_blank" rel="noopener">공식 트랜스크립트 열기 ↗</a></p>
+    <textarea id="raw" placeholder="(01:10:01) Sam Altman: I think compute is going to be..."></textarea>
+    <div class="row"><button class="btn" id="bParse">문장으로 나누기</button><button class="btn ghost" id="bSync">⏱ 탭으로 시간 맞추기</button><button class="btn ghost" id="bSyncStop" hidden>그만</button><button class="btn ghost" id="bClear">지우기</button></div>
+    <p class="note" id="syncNote"></p>
+  </details>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const START = '2026-12-07'
+const WEEKS = [
+  {n:1,guest:'Sam Altman',topic:'$7 trillion of compute',vid:'jvqFAi7vkBc',a:'1:10:01',b:'1:12:00',tr:'https://lexfridman.com/sam-altman-2-transcript/',
+   pts:[['compute is going to be the currency','iz-gonna bi thə CUR-rən-si',"going to → gonna, is와 going이 붙음"],['currency of the future','CUR-rən-sə-thə FU-tʃər','끝 -cy와 of the가 뭉개짐. 강세는 CUR, FU'],['I think','aɪθɪŋk (한 덩어리)','말 시작 버릇말. 빠르게 뭉갬']]},
+  {n:2,guest:'Jensen Huang',topic:"NVIDIA's moat",vid:'vif8NQcjVf0',a:'1:15:20',b:'1:17:16',tr:'https://lexfridman.com/jensen-huang-transcript',
+   pts:[['single most important property',"SIN-gəl mos' im-POR-tənt",'most 끝 t 탈락, 다음 모음과 연결'],['the install base of our computing platform','IN-stall base əv-ar',"of our → 'əvar'"],['our ecosystem','ar-EE-ko-sis-təm',"our는 'ar'로 짧게"]]},
+  {n:3,guest:'Demis Hassabis',topic:'Scaling laws',vid:'-HzgcbRXUK8',a:'1:03:13',b:'1:04:48',tr:'https://lexfridman.com/demis-hassabis-2-transcript/',
+   pts:[['a lot more room',"ə-lo' mɔː ruːm",'lot의 t는 목에서 끊김, more의 r 무음'],['So actually','so-AK-chu-li','3음절로 줄어듦'],["I'm not very worried about that","nɒ' veri wʌrid əbau' ðæ'",'끝 t 모두 끊김']]},
+  {n:4,guest:'Dario Amodei',topic:'Scaling laws',vid:'ugvHCXCOmm4',a:'0:03:22',b:'0:05:22',tr:'https://lexfridman.com/dario-amodei-transcript/',
+   pts:[['I can only describe it','aɪ-kən OWN-li dɪs-KRAɪ-bɪt','can → kən, describe it 연결'],['as it relates to my own experience',"ə-zɪ' rɪ-LEI'-tə",'relates to의 t 하나만'],["but I've",'bə-ɾaɪv',"Flap T: '버라이브'"]]},
+  {n:5,guest:'Pieter Levels',topic:'Startup philosophy',vid:'oFtjKbXKqbg',a:'0:02:14',b:'0:04:02',tr:'https://lexfridman.com/pieter-levels-transcript/',
+   pts:[['very different than most people',"DIF-rənt ðən mos' PEE-pəl",'different 2음절, most t 탈락'],['in startups, because','in START-ʌps, kəz',"because → 'cuz'"],["it's very rapid",'its VE-ri RA-pɪd','강세 RA, 끝 d 약하게']]},
+  {n:6,guest:'Dylan Patel',topic:'Low cost of training',vid:'_1f-o0nqpEI',a:'0:25:16',b:'0:27:16',tr:'https://lexfridman.com/deepseek-dylan-patel-nathan-lambert-transcript/',
+   pts:[["There's two main techniques",'ðɛrz TU MEIN tek-NEEKS',"복수 앞에도 there's"],['that they implemented',"ðæ' ðei IM-plə-men-ɪd",'that 끝 t 끊김'],['probably the majority','PRɑ-bli ðə mə-JɔR-ə-ɾi',"probably → 'prolly'"]]},
+]
+const MODES = [
+  {d:1,k:'듣기',t:'자막 없이 3회 듣기',p:'스크립트는 가려져 있어요. 구간을 3번 듣고, 알아들은 비율을 아래에 남겨요.',hide:true},
+  {d:2,k:'받아쓰기',t:'받아쓰기 → 채점',p:'문장 카드를 눌러 한 문장씩 듣고 아래 칸에 적어요. 다 쓰면 채점을 눌러요.',hide:true,dict:true},
+  {d:3,k:'오버래핑',t:'연음·강세 보며 동시에 읽기',p:'스크립트를 보면서 영상과 동시에 소리 내어 읽어요. 위 들을 포인트를 먼저 보세요.'},
+  {d:4,k:'0.75배속',t:'스크립트 보며 쉐도잉 0.75배속',p:'반 박자 뒤에서 따라 말해요. 막히는 문장은 1문장 반복으로.',rate:.75},
+  {d:5,k:'노 스크립트',t:'스크립트 없이 쉐도잉 1.0배속',p:'문장은 가려져 있어요. 막히면 카드를 길게 눌러 잠깐 보기.',hide:true,peek:true},
+  {d:6,k:'녹음',t:'내 쉐도잉 녹음 → 원본과 비교',p:'녹음 기능은 다음 버전에 들어가요. 지금은 폰 녹음 앱으로 녹음하고 원본과 번갈아 들어요.'},
+  {d:7,k:'1분 요약',t:'구간 내용을 영어로 1분 요약',p:'말하기 전에 핵심 3줄을 영어로 적어 보고, 소리 내어 1분 말해요. 적은 글은 복사해서 선생님께.',sum:true},
+]
+const FUNC = new Set('a an the of to and for in on at is are was were be been it its that this you i we they he she me my our your there what so but or as with have has had do does did can could will would just not no if then than from by about like'.split(' '))
+
+const $ = id => document.getElementById(id)
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const sec = s => s.split(':').map(Number).reduce((a, x) => a * 60 + x, 0)
+const fmt = t => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0') }
+const toast = m => { const el = $('toast'); el.textContent = m; el.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('on'), 1800) }
+
+// 저장: 이 브라우저에만
+const KEY = 'shadow-player-v1'
+let S = {}
+try { S = JSON.parse(localStorage.getItem(KEY) || '{}') || {} } catch (e) { S = {} }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch (e) {} }
+const wkData = n => (S['w' + n] ||= { raw: '', sents: [], dict: '', und: null, sum: '' })
+
+// 오늘 주차·요일 (폰의 날짜 기준)
+const today = new Date()
+const idx = Math.floor((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(START + 'T00:00:00')) / 864e5)
+const autoWeek = Math.min(6, Math.max(1, Math.floor(idx / 7) + 1))
+const autoDay = idx < 0 ? 1 : idx >= 42 ? 7 : idx % 7 + 1
+
+let week = S.week && S.lastIdx === idx ? S.week : autoWeek
+let mode = S.mode && S.lastIdx === idx ? S.mode : autoDay
+S.lastIdx = idx
+
+const W = () => WEEKS[week - 1]
+const segA = () => sec(W().a)
+const segB = () => sec(W().b)
+
+// ---------- 스크립트 → 문장 ----------
+function parseRaw(raw, a, b) {
+  const text = raw.replace(/\r/g, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
+  const re = /[\(\[]?(\d{1,2}:\d{2}(?::\d{2})?)[\)\]]?/g
+  const chunks = []
+  let m, last = null, lastEnd = 0
+  const marks = []
+  while ((m = re.exec(text))) {
+    const before = text.slice(Math.max(0, m.index - 1), m.index)
+    if (before && !/[\s\n(\[]/.test(before)) continue
+    marks.push({ i: m.index, end: m.index + m[0].length, t: sec(m[1]) })
+  }
+  if (marks.length) {
+    for (let k = 0; k < marks.length; k++) {
+      const pre = text.slice(k ? marks[k - 1].end : 0, marks[k].i)
+      const body = text.slice(marks[k].end, k + 1 < marks.length ? marks[k + 1].i : text.length)
+      // 시간 표시 바로 앞 짧은 줄 = 화자 이름
+      const lines = pre.trim().split('\n')
+      const tail = (lines[lines.length - 1] || '').trim()
+      const who = tail && tail.length < 40 && !/[.?!]$/.test(tail) ? tail.replace(/:$/, '') : ''
+      chunks.push({ t: marks[k].t, who, body: body.replace(/^\s*:?\s*/, '') })
+    }
+    // 화자 이름이 다음 덩어리 끝에 붙어 들어온 것 잘라내기
+    for (let k = 0; k + 1 < chunks.length; k++) if (chunks[k + 1].who) {
+      const w = chunks[k + 1].who
+      const j = chunks[k].body.lastIndexOf(w)
+      if (j >= 0 && chunks[k].body.length - j - w.length < 4) chunks[k].body = chunks[k].body.slice(0, j)
+    }
+  } else {
+    chunks.push({ t: a, who: '', body: text })
+  }
+  const out = []
+  chunks.forEach((c, k) => {
+    const next = k + 1 < chunks.length ? chunks[k + 1].t : null
+    // 시간 표시가 있으면 구간과 겹치는 덩어리만 통째로 쓴다(넘친 문장은 ✕로 지운다)
+    if (marks.length && !(c.t < b && (next === null ? c.t + 60 : next) > a)) return
+    const body = c.body.replace(/\s+/g, ' ').trim()
+    if (!body) return
+    const parts = body.split(/(?<=[.?!])\s+(?=["'(]?[A-Z0-9])/).map(x => x.trim()).filter(Boolean)
+    const total = parts.reduce((s, p) => s + p.length, 0) || 1
+    const dur = next !== null ? Math.max(1, next - c.t) : marks.length ? total * 0.065 : Math.max(1, b - a)
+    let off = 0
+    parts.forEach((p, i) => {
+      out.push({ start: +(c.t + dur * off / total).toFixed(2), text: p, who: i === 0 ? c.who : '' })
+      off += p.length
+    })
+  })
+  return out
+}
+
+// ---------- 받아쓰기 채점: 단어 LCS ----------
+const words = s => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9'\s-]/g, ' ').replace(/-/g, ' ').split(/\s+/).filter(Boolean)
+function grade(ref, hyp) {
+  const R = words(ref), H = words(hyp)
+  const n = R.length, m = H.length
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = R[i] === H[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+  const hit = new Array(n).fill(false)
+  let i = 0, j = 0
+  while (i < n && j < m) { if (R[i] === H[j]) { hit[i] = true; i++; j++ } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++ }
+  const missed = R.filter((w, k) => !hit[k])
+  return { R, hit, pct: n ? Math.round(dp[0][0] / n * 100) : 0, ok: dp[0][0], n, funcMiss: missed.filter(w => FUNC.has(w)).length, contMiss: missed.filter(w => !FUNC.has(w)) }
+}
+
+// ---------- 유튜브 ----------
+let P = null, ready = false, playing = false, rate = 1, loop = true, one = false, stopAt = null, curI = -1, syncing = -1
+function loadYT() {
+  const tag = document.createElement('script')
+  tag.src = 'https://www.youtube.com/iframe_api'
+  tag.onerror = () => { $('yt').textContent = '유튜브를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.' }
+  document.head.appendChild(tag)
+}
+window.onYouTubeIframeAPIReady = () => {
+  P = new YT.Player('yt', {
+    videoId: W().vid,
+    playerVars: { start: segA(), playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, iv_load_policy: 3 },
+    events: {
+      onReady: () => { ready = true; P.setPlaybackRate(rate); hideCC() },
+      onStateChange: e => { playing = e.data === 1; $('bPlay').textContent = playing ? '❚❚' : '▶'; if (playing) hideCC() },
+    },
+  })
+}
+const hideCC = () => { const m = MODES[mode - 1]; if (m.hide && P && P.unloadModule) try { P.unloadModule('captions') } catch (e) {} }
+const now = () => (ready && P.getCurrentTime ? P.getCurrentTime() : segA())
+const seek = (t, go = true) => { if (!ready) return; P.seekTo(Math.max(0, t), true); if (go) P.playVideo() }
+
+function sentEnd(i) { const ss = wkData(week).sents; return i + 1 < ss.length ? ss[i + 1].start : segB() }
+function playSent(i) {
+  const ss = wkData(week).sents
+  if (!ss[i]) return
+  curI = i
+  stopAt = sentEnd(i)
+  seek(ss[i].start - 0.2)
+  renderCur()
+}
+
+setInterval(() => {
+  if (!ready) return
+  const t = now()
+  $('tNow').textContent = fmt(t)
+  const a = segA(), b = segB()
+  const pct = Math.min(100, Math.max(0, (t - a) / (b - a) * 100))
+  const head = $('strip').querySelector('b')
+  if (head) head.style.left = `calc(${pct}% - 1px)`
+  // 지금 문장 표시
+  const ss = wkData(week).sents
+  if (ss.length && playing && syncing < 0 && stopAt === null) {
+    let k = -1
+    for (let i = 0; i < ss.length; i++) if (ss[i].start <= t + 0.1) k = i
+    if (k !== curI) { curI = k; renderCur(true) }
+  }
+  if (!playing) return
+  if (stopAt !== null && t >= stopAt) {
+    if (one && curI >= 0) seek(ss[curI].start - 0.2)
+    else { P.pauseVideo(); stopAt = null }
+    return
+  }
+  if (loop && syncing < 0 && t >= b) seek(a)
+}, 150)
+
+// ---------- 화면 ----------
+function renderWeekSelect() {
+  $('wk').innerHTML = WEEKS.map(w => `<option value="${w.n}">${w.n}주차 · ${esc(w.guest)}</option>`).join('')
+  $('wk').value = week
+}
+function renderModes() {
+  $('modes').innerHTML = MODES.map(m => `<button data-d="${m.d}" class="${m.d === mode ? 'on' : ''}">D${m.d}<small>${m.k}</small>${m.d === autoDay && week === autoWeek ? ' •' : ''}</button>`).join('')
+}
+function renderStrip() {
+  const a = segA(), b = segB(), ss = wkData(week).sents
+  $('strip').innerHTML = ss.map((s, i) => `<i style="left:${Math.min(100, Math.max(0, (s.start - a) / (b - a) * 100))}%" data-i="${i}"></i>`).join('') + '<b></b>'
+  $('tSeg').textContent = `${W().a} – ${W().b}`
+}
+function renderCur(scroll) {
+  document.querySelectorAll('.s').forEach(el => el.classList.toggle('cur', +el.dataset.i === curI))
+  document.querySelectorAll('.strip i').forEach(el => el.classList.toggle('on', +el.dataset.i === curI))
+  if (scroll && curI >= 0) { const el = document.querySelector(`.s[data-i="${curI}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
+}
+function renderSents() {
+  const m = MODES[mode - 1], ss = wkData(week).sents
+  $('sentH').textContent = ss.length ? `문장 ${ss.length}개 · 누르면 그 문장만 재생` : '문장'
+  if (!ss.length) {
+    $('sents').innerHTML = `<div class="empty">아직 스크립트가 없어요. 아래 <b>스크립트 붙여넣기</b>를 열어 이 구간 트랜스크립트를 붙여 주세요. 없어도 위 플레이어로 구간 반복은 돼요.</div>`
+    $('setup').open = true
+    return
+  }
+  $('sents').innerHTML = ss.map((s, i) => `<div class="s${m.hide ? ' hide' : ''}" data-i="${i}" role="button" tabindex="0">
+    <span class="tc">${fmt(s.start)}</span><span class="tx">${esc(s.text)}</span>${s.who ? `<span class="who">${esc(s.who)}</span>` : ''}
+    <div class="nudge"><span>시간 미세조정</span><button data-nudge="-0.5">−0.5s</button><button data-nudge="0.5">+0.5s</button><button data-here="1">지금 위치로</button><button data-del="1" aria-label="이 문장 지우기">✕</button></div>
+  </div>`).join('')
+  renderCur()
+}
+function renderPanel() {
+  const m = MODES[mode - 1], d = wkData(week)
+  $('task').innerHTML = `<b>D${m.d} · ${esc(m.t)}</b><p>${esc(m.p)}</p>`
+  let h = ''
+  if (m.d === 1) h = `<h2>알아들은 비율</h2><input type="range" id="und" min="0" max="100" step="5" value="${d.und ?? 30}"><p class="note" id="undV">${d.und ?? '–'}%${d.und != null ? ' 저장됨' : ' · 움직이면 저장돼요'}</p>`
+  if (m.d === 3 || m.d === 4) h = `<h2>들을 포인트</h2><div class="pts">${W().pts.map(p => `<div class="pt"><div class="en">${esc(p[0])}</div><div class="so">${esc(p[1])}</div><div class="ko">${esc(p[2])}</div></div>`).join('')}</div>`
+  if (m.dict) h = `<h2>받아쓰기</h2><textarea id="dict" placeholder="들리는 대로 적어요. 안 들리면 ___ 로 비워 두기">${esc(d.dict)}</textarea>
+    <div class="row"><button class="btn" id="bGrade">채점</button><span class="note">스크립트를 붙여 넣어야 채점돼요</span></div><div id="result"></div>`
+  if (m.sum) h = `<h2>영어 요약</h2><textarea id="sum" placeholder="Sam Altman thinks compute will be...">${esc(d.sum)}</textarea>
+    <div class="row"><button class="btn" id="bCopySum">선생님께 보낼 글 복사</button></div>`
+  $('panel').innerHTML = h
+  if (m.dict && d.lastGrade) showGrade(d.lastGrade)
+}
+function showGrade(g) {
+  const missWords = [...new Set(g.contMiss)].slice(0, 12).join(', ')
+  $('result').innerHTML = `<div class="score">${g.pct}%</div>
+    <p class="note">${g.ok} / ${g.n} 단어 · 놓친 기능어 ${g.funcMiss}개 · 놓친 내용어 ${g.contMiss.length}개${missWords ? ` (${esc(missWords)})` : ''}</p>
+    <div class="diff">${g.R.map((w, k) => g.hit[k] ? esc(w) : `<span class="m ${FUNC.has(w) ? 'f' : ''}">${esc(w)}</span>`).join(' ')}</div>
+    <div class="row"><button class="btn ghost" id="bCopyScore">"${week}주차 D2 정답률 ${g.pct}%" 복사</button></div>`
+}
+function renderAll() {
+  const m = MODES[mode - 1]
+  $('ttl').textContent = `${W().guest} · ${W().topic}`
+  $('trLink').href = W().tr
+  if (m.rate && rate !== m.rate) setRate(m.rate)
+  renderWeekSelect(); renderModes(); renderStrip(); renderPanel(); renderSents()
+}
+function setRate(r) { rate = r; $('bRate').textContent = r.toFixed(2).replace(/0$/, '') + '×'; if (ready) P.setPlaybackRate(r) }
+
+// ---------- 이벤트 ----------
+$('wk').onchange = () => {
+  week = +$('wk').value; S.week = week; save(); curI = -1; stopAt = null
+  if (ready) P.loadVideoById({ videoId: W().vid, startSeconds: segA() })
+  renderAll()
+}
+$('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; mode = +b.dataset.d; S.mode = mode; save(); renderAll(); hideCC() }
+$('bStart').onclick = () => { stopAt = null; seek(segA()) }
+$('bBack').onclick = () => { stopAt = null; seek(now() - 3) }
+$('bPlay').onclick = () => { if (!ready) return; if (playing) P.pauseVideo(); else { const t = now(); if (t < segA() - 1 || t > segB() + 1) seek(segA()); else P.playVideo() } }
+$('bLoop').onclick = () => { loop = !loop; $('bLoop').classList.toggle('on', loop); toast(loop ? '구간 반복 켬' : '구간 반복 끔') }
+$('bOne').onclick = () => { one = !one; $('bOne').classList.toggle('on', one); toast(one ? '문장을 누르면 그 문장만 계속 반복' : '한 문장 반복 끔') }
+$('bRate').onclick = () => setRate(rate === 1 ? .75 : rate === .75 ? .5 : 1)
+$('strip').onclick = e => { const r = $('strip').getBoundingClientRect(); stopAt = null; seek(segA() + (segB() - segA()) * (e.clientX - r.left) / r.width) }
+
+$('sents').addEventListener('click', e => {
+  const card = e.target.closest('.s'); if (!card) return
+  const i = +card.dataset.i, ss = wkData(week).sents
+  if (e.target.closest('[data-del]')) { ss.splice(i, 1); curI = -1; save(); renderStrip(); renderSents(); toast('문장을 지웠어요'); return }
+  const nb = e.target.closest('[data-nudge]'), hb = e.target.closest('[data-here]')
+  if (nb || hb) {
+    ss[i].start = +(hb ? now() - 0.15 : ss[i].start + +nb.dataset.nudge).toFixed(2)
+    save(); renderStrip(); card.querySelector('.tc').textContent = fmt(ss[i].start); toast('시간 저장'); return
+  }
+  if (syncing >= 0) return
+  playSent(i)
+})
+let pressT = null
+$('sents').addEventListener('pointerdown', e => { const c = e.target.closest('.s.hide'); if (!c || !MODES[mode - 1].peek) return; pressT = setTimeout(() => c.classList.add('peek'), 350) })
+$('sents').addEventListener('pointerup', () => { clearTimeout(pressT); document.querySelectorAll('.s.peek').forEach(c => setTimeout(() => c.classList.remove('peek'), 1200)) })
+
+$('panel').addEventListener('input', e => {
+  const d = wkData(week)
+  if (e.target.id === 'und') { d.und = +e.target.value; $('undV').textContent = d.und + '% 저장됨' }
+  if (e.target.id === 'dict') d.dict = e.target.value
+  if (e.target.id === 'sum') d.sum = e.target.value
+  save()
+})
+$('panel').addEventListener('click', async e => {
+  const d = wkData(week)
+  if (e.target.id === 'bGrade') {
+    if (!d.sents.length) { toast('먼저 스크립트를 붙여 넣어 주세요'); $('setup').open = true; return }
+    const g = grade(d.sents.map(s => s.text).join(' '), d.dict)
+    d.lastGrade = g; save(); showGrade(g)
+  }
+  const copy = async t => { try { await navigator.clipboard.writeText(t); toast('복사했어요') } catch (err) { toast('복사가 막혔어요. 길게 눌러 직접 복사해 주세요') } }
+  if (e.target.id === 'bCopyScore') copy(`${week}주차 D2 정답률 ${d.lastGrade.pct}%`)
+  if (e.target.id === 'bCopySum') copy(`${week}주차 D7 1분 요약:\n${d.sum}`)
+})
+
+$('bParse').onclick = () => {
+  const d = wkData(week)
+  d.raw = $('raw').value
+  d.sents = parseRaw(d.raw, segA(), segB())
+  save(); curI = -1; renderAll()
+  toast(d.sents.length ? `문장 ${d.sents.length}개로 나눴어요` : '구간 안 문장을 찾지 못했어요')
+  if (d.sents.length) $('setup').open = false
+}
+$('bClear').onclick = () => { const d = wkData(week); d.raw = ''; d.sents = []; d.lastGrade = null; $('raw').value = ''; save(); renderAll() }
+
+// 탭으로 시간 맞추기: 구간 처음부터 재생, 문장이 시작될 때마다 큰 버튼을 누른다
+$('bSync').onclick = () => {
+  const ss = wkData(week).sents
+  if (!ss.length) { toast('먼저 문장으로 나눠 주세요'); return }
+  if (syncing >= 0) return
+  $('bSyncStop').hidden = false
+  syncing = 0; stopAt = null; setRate(1); seek(segA() - 1)
+  $('bSync').textContent = '다음 문장 시작! (탭)'
+  $('syncNote').textContent = `1번 문장이 시작될 때 누르세요: "${ss[0].text.slice(0, 40)}…"`
+  $('bSync').onpointerdown = ev => {
+    if (syncing < 0) return
+    ev.preventDefault()
+    ss[syncing].start = +(now() - 0.15).toFixed(2)
+    syncing++
+    if (syncing >= ss.length) { endSync('시간 맞추기 끝! 저장했어요.'); return }
+    $('syncNote').textContent = `${syncing + 1}번 문장 시작에 누르세요: "${ss[syncing].text.slice(0, 40)}…"`
+  }
+}
+
+function endSync(msg) {
+  syncing = -1; $('bSync').onpointerdown = null; $('bSync').textContent = '⏱ 탭으로 시간 맞추기'; $('bSyncStop').hidden = true
+  $('syncNote').textContent = msg; if (ready) P.pauseVideo(); save(); renderAll()
+}
+$('bSyncStop').onclick = () => endSync('여기까지 저장했어요. 나머지 문장은 원래 시간을 써요.')
+
+$('raw').value = wkData(week).raw
+renderAll()
+setRate(MODES[mode - 1].rate || 1)
+loadYT()
+}
+</script>
+</body>
+</html>
