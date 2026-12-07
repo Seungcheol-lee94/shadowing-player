@@ -57,9 +57,12 @@ h2{font-size:17px;margin:22px 0 8px}
 .s.cur{border-color:var(--red);box-shadow:inset 3px 0 0 var(--red)}
 .s.hide .tx{filter:blur(6px);user-select:none}
 .s.hide.peek .tx{filter:none}
-.nudge{display:none;grid-column:1/-1;gap:6px;margin-top:4px}
-.s.cur .nudge{display:flex}
-.nudge span{font-size:13px;color:var(--mute);align-self:center;margin-right:auto}
+.nudge{display:none;grid-column:1/-1;margin-top:4px}
+.s.cur .nudge{display:grid;gap:6px}
+.nr{display:flex;gap:6px}
+.nudge span{font-size:13px;color:var(--mute);align-self:center;margin-right:auto;font-family:"IBM Plex Mono",monospace}
+.sh{display:flex;align-items:center;gap:8px}.sh h2{margin-right:auto}
+.tail{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:13px;min-height:36px;margin-top:14px}
 .nudge button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;font-size:13px;min-height:36px}
 .pts{display:grid;gap:8px}
 .pt{padding:10px 12px;background:var(--amberSoft);border-radius:10px}
@@ -104,7 +107,7 @@ summary{cursor:pointer;font-weight:500;min-height:36px}
   <div class="modes" id="modes"></div>
   <div class="task" id="task"></div>
   <div id="panel"></div>
-  <h2 id="sentH">문장</h2>
+  <div class="sh"><h2 id="sentH">문장</h2><button class="tail" id="bTail" hidden></button></div>
   <div class="sents" id="sents"></div>
   <details id="setup">
     <summary>스크립트 붙여넣기 · 시간 맞추기</summary>
@@ -149,6 +152,7 @@ const $ = id => document.getElementById(id)
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const sec = s => s.split(':').map(Number).reduce((a, x) => a * 60 + x, 0)
 const fmt = t => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0') }
+const fmt1 = t => { t = Math.max(0, t); const w = Math.floor(t); return fmt(w) + '.' + Math.floor((t - w) * 10) }
 const toast = m => { const el = $('toast'); el.textContent = m; el.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('on'), 1800) }
 
 // 저장: 이 브라우저에만
@@ -258,7 +262,13 @@ const hideCC = () => { const m = MODES[mode - 1]; if (m.hide && P && P.unloadMod
 const now = () => (ready && P.getCurrentTime ? P.getCurrentTime() : segA())
 const seek = (t, go = true) => { if (!ready) return; P.seekTo(Math.max(0, t), true); if (go) P.playVideo() }
 
-function sentEnd(i) { const ss = wkData(week).sents; return i + 1 < ss.length ? ss[i + 1].start : segB() }
+// 문장 끝: 직접 맞춘 끝(end)이 있으면 그것, 없으면 다음 문장 시작 + 끝 여유(추정 시각은 보통 조금 이르다)
+const tail = () => S.tail ?? 1.5
+function sentEnd(i) {
+  const ss = wkData(week).sents
+  if (ss[i].end != null) return ss[i].end
+  return (i + 1 < ss.length ? ss[i + 1].start : segB()) + tail()
+}
 function playSent(i) {
   const ss = wkData(week).sents
   if (!ss[i]) return
@@ -312,7 +322,9 @@ function renderCur(scroll) {
 }
 function renderSents() {
   const m = MODES[mode - 1], ss = wkData(week).sents
-  $('sentH').textContent = ss.length ? `문장 ${ss.length}개 · 누르면 그 문장만 재생` : '문장'
+  $('sentH').textContent = ss.length ? `문장 ${ss.length}개 · 누르면 그 문장만` : '문장'
+  $('bTail').hidden = !ss.length
+  $('bTail').textContent = `끝 여유 +${tail()}s`
   if (!ss.length) {
     $('sents').innerHTML = `<div class="empty">아직 스크립트가 없어요. 아래 <b>스크립트 붙여넣기</b>를 열어 이 구간 트랜스크립트를 붙여 주세요. 없어도 위 플레이어로 구간 반복은 돼요.</div>`
     $('setup').open = true
@@ -320,7 +332,10 @@ function renderSents() {
   }
   $('sents').innerHTML = ss.map((s, i) => `<div class="s${m.hide ? ' hide' : ''}" data-i="${i}" role="button" tabindex="0">
     <span class="tc">${fmt(s.start)}</span><span class="tx">${esc(s.text)}</span>${s.who ? `<span class="who">${esc(s.who)}</span>` : ''}
-    <div class="nudge"><span>시간 미세조정</span><button data-nudge="-0.5">−0.5s</button><button data-nudge="0.5">+0.5s</button><button data-here="1">지금 위치로</button><button data-del="1" aria-label="이 문장 지우기">✕</button></div>
+    <div class="nudge">
+      <div class="nr"><span>시작 ${fmt1(s.start)}</span><button data-k="start" data-nudge="-0.5">−0.5</button><button data-k="start" data-nudge="0.5">+0.5</button><button data-k="start" data-here="1">지금</button></div>
+      <div class="nr"><span>끝 ${fmt1(sentEnd(i))}${s.end != null ? '' : ' 자동'}</span><button data-k="end" data-nudge="-0.5">−0.5</button><button data-k="end" data-nudge="0.5">+0.5</button><button data-k="end" data-here="1">지금</button><button data-del="1" aria-label="이 문장 지우기">✕</button></div>
+    </div>
   </div>`).join('')
   renderCur()
 }
@@ -368,14 +383,28 @@ $('bOne').onclick = () => { one = !one; $('bOne').classList.toggle('on', one); t
 $('bRate').onclick = () => setRate(rate === 1 ? .75 : rate === .75 ? .5 : 1)
 $('strip').onclick = e => { const r = $('strip').getBoundingClientRect(); stopAt = null; seek(segA() + (segB() - segA()) * (e.clientX - r.left) / r.width) }
 
+$('bTail').onclick = () => {
+  const opts = [0, 0.5, 1, 1.5, 2, 3], k = opts.indexOf(tail())
+  S.tail = opts[(k + 1) % opts.length]; save(); renderSents()
+  toast(`문장 끝을 ${S.tail}초 늦게 멈춰요 (직접 맞춘 문장은 제외)`)
+}
 $('sents').addEventListener('click', e => {
   const card = e.target.closest('.s'); if (!card) return
   const i = +card.dataset.i, ss = wkData(week).sents
   if (e.target.closest('[data-del]')) { ss.splice(i, 1); curI = -1; save(); renderStrip(); renderSents(); toast('문장을 지웠어요'); return }
   const nb = e.target.closest('[data-nudge]'), hb = e.target.closest('[data-here]')
   if (nb || hb) {
-    ss[i].start = +(hb ? now() - 0.15 : ss[i].start + +nb.dataset.nudge).toFixed(2)
-    save(); renderStrip(); card.querySelector('.tc').textContent = fmt(ss[i].start); toast('시간 저장'); return
+    const k = (nb || hb).dataset.k
+    if (k === 'end') {
+      // 끝 '지금': 말이 끝난 걸 듣고 누르니 반응 시간만큼 이미 늦다 → 그대로 쓴다
+      ss[i].end = +(hb ? now() : sentEnd(i) + +nb.dataset.nudge).toFixed(2)
+      if (ss[i].end <= ss[i].start + 0.3) ss[i].end = +(ss[i].start + 0.5).toFixed(2)
+      if (curI === i && stopAt !== null) stopAt = ss[i].end
+      if (nb && curI === i) { stopAt = ss[i].end; seek(Math.max(ss[i].start - 0.2, ss[i].end - 2)) }  // 바뀐 끝을 바로 들려준다
+    } else {
+      ss[i].start = +(hb ? now() - 0.15 : ss[i].start + +nb.dataset.nudge).toFixed(2)
+    }
+    save(); renderStrip(); renderSents(); toast(k === 'end' ? '끝 시간 저장' : '시작 시간 저장'); return
   }
   if (syncing >= 0) return
   playSent(i)
