@@ -40,10 +40,11 @@ button{cursor:pointer}
 .ctrl button.on{background:var(--deckInk);color:var(--deck);border-color:var(--deckInk)}
 .ctrl .play{background:var(--red);border-color:var(--red);font-size:18px}
 main{padding:12px max(16px,env(safe-area-inset-right)) 80px max(16px,env(safe-area-inset-left))}
-.modes{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
-.modes button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 12px;font-size:14px}
-.modes button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.modes button small{color:var(--mute);margin-left:4px}
+.modes{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none}
+.modes::-webkit-scrollbar{display:none}
+.modes button{flex:none;border:1px solid #343a41;background:#1c2024;color:var(--deckInk);border-radius:999px;padding:0 12px;min-height:36px;font-size:14px}
+.modes button.on{background:var(--deckInk);color:var(--deck);border-color:var(--deckInk)}
+.modes button small{color:#9aa2ab;margin-left:4px}
 .modes button.on small{color:inherit;opacity:.7}
 .task{margin:12px 0;padding:12px 14px;border-left:3px solid var(--red);background:var(--card);border-radius:0 10px 10px 0}
 .task b{display:block;font-size:17px;margin-bottom:2px}
@@ -58,12 +59,12 @@ h2{font-size:17px;margin:22px 0 8px}
 .s.hide .tx{filter:blur(6px);user-select:none}
 .s.hide.peek .tx{filter:none}
 .nudge{display:none;grid-column:1/-1;margin-top:4px}
-.s.cur .nudge{display:grid;gap:6px}
+.s.sel .nudge{display:grid;gap:6px}
 .nr{display:flex;gap:6px}
-.nudge span{font-size:13px;color:var(--mute);align-self:center;margin-right:auto;font-family:"IBM Plex Mono",monospace}
+.nudge span{font-size:12px;color:var(--mute);align-self:center;margin-right:auto;font-family:"IBM Plex Mono",monospace;white-space:nowrap}
 .sh{display:flex;align-items:center;gap:8px}.sh h2{margin-right:auto}
 .tail{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:13px;min-height:36px;margin-top:14px}
-.nudge button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;font-size:13px;min-height:36px}
+.nudge button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 8px;font-size:13px;min-height:36px;white-space:nowrap;flex:none}
 .pts{display:grid;gap:8px}
 .pt{padding:10px 12px;background:var(--amberSoft);border-radius:10px}
 .pt .en{font:15px "IBM Plex Mono",monospace}
@@ -82,6 +83,7 @@ textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:
 input[type=range]{width:100%;accent-color:var(--red);height:32px}
 details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;font-weight:500;min-height:36px}
+.ver{margin-top:24px;text-align:center;font-size:12px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -101,10 +103,10 @@ summary{cursor:pointer;font-weight:500;min-height:36px}
     <button id="bOne" aria-label="한 문장 반복">1문장</button>
     <button id="bRate" aria-label="재생 속도">1.0×</button>
   </div>
+  <div class="modes" id="modes"></div>
 </div></div>
 
 <main class="wrap">
-  <div class="modes" id="modes"></div>
   <div class="task" id="task"></div>
   <div id="panel"></div>
   <div class="sh"><h2 id="sentH">문장</h2><button class="tail" id="bTail" hidden></button></div>
@@ -117,6 +119,7 @@ summary{cursor:pointer;font-weight:500;min-height:36px}
     <div class="row"><button class="btn" id="bParse">문장으로 나누기</button><button class="btn ghost" id="bSync">⏱ 탭으로 시간 맞추기</button><button class="btn ghost" id="bSyncStop" hidden>그만</button><button class="btn ghost" id="bClear">지우기</button></div>
     <p class="note" id="syncNote"></p>
   </details>
+  <p class="note ver">v0.1.4 · 12/09 · 고친 게 안 보이면 새로고침</p>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -241,7 +244,8 @@ function grade(ref, hyp) {
 }
 
 // ---------- 유튜브 ----------
-let P = null, ready = false, playing = false, rate = 1, loop = true, one = false, stopAt = null, curI = -1, syncing = -1
+// curI: 지금 재생 중인 문장(빨간 테두리) · selI: 내가 누른 문장(미세조정 줄이 열림)
+let P = null, ready = false, playing = false, rate = 1, loop = true, one = false, stopAt = null, curI = -1, selI = -1, syncing = -1
 function loadYT() {
   const tag = document.createElement('script')
   tag.src = 'https://www.youtube.com/iframe_api'
@@ -321,7 +325,7 @@ let touchedAt = 0
 ;['touchmove', 'wheel'].forEach(ev => addEventListener(ev, () => { touchedAt = Date.now() }, { passive: true }))
 const canFollow = () => !MODES[mode - 1].hide && !/^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName || '') && Date.now() - touchedAt > 4000
 function renderCur(scroll) {
-  document.querySelectorAll('.s').forEach(el => el.classList.toggle('cur', +el.dataset.i === curI))
+  document.querySelectorAll('.s').forEach(el => { el.classList.toggle('cur', +el.dataset.i === curI); el.classList.toggle('sel', +el.dataset.i === selI) })
   document.querySelectorAll('.strip i').forEach(el => el.classList.toggle('on', +el.dataset.i === curI))
   if (scroll && curI >= 0 && canFollow()) { const el = document.querySelector(`.s[data-i="${curI}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
 }
@@ -339,7 +343,7 @@ function renderSents() {
     <span class="tc">${fmt(s.start)}</span><span class="tx">${esc(s.text)}</span>${s.who ? `<span class="who">${esc(s.who)}</span>` : ''}
     <div class="nudge">
       <div class="nr"><span>시작 ${fmt1(s.start)}</span><button data-k="start" data-nudge="-0.5">−0.5</button><button data-k="start" data-nudge="0.5">+0.5</button><button data-k="start" data-here="1">지금</button></div>
-      <div class="nr"><span>끝 ${fmt1(sentEnd(i))}${s.end != null ? '' : ' 자동'}</span><button data-k="end" data-nudge="-0.5">−0.5</button><button data-k="end" data-nudge="0.5">+0.5</button><button data-k="end" data-here="1">지금</button><button data-del="1" aria-label="이 문장 지우기">✕</button></div>
+      <div class="nr"><span title="~ 는 자동 추정">끝 ${s.end != null ? '' : '~'}${fmt1(sentEnd(i))}</span><button data-k="end" data-nudge="-0.5">−0.5</button><button data-k="end" data-nudge="0.5">+0.5</button><button data-k="end" data-here="1">지금</button><button data-del="1" aria-label="이 문장 지우기">✕</button></div>
     </div>
   </div>`).join('')
   renderCur()
@@ -375,7 +379,7 @@ function setRate(r) { rate = r; $('bRate').textContent = r.toFixed(2).replace(/0
 
 // ---------- 이벤트 ----------
 $('wk').onchange = () => {
-  week = +$('wk').value; S.week = week; save(); curI = -1; stopAt = null
+  week = +$('wk').value; S.week = week; save(); curI = selI = -1; stopAt = null
   if (ready) P.loadVideoById({ videoId: W().vid, startSeconds: segA() })
   renderAll()
 }
@@ -396,7 +400,7 @@ $('bTail').onclick = () => {
 $('sents').addEventListener('click', e => {
   const card = e.target.closest('.s'); if (!card) return
   const i = +card.dataset.i, ss = wkData(week).sents
-  if (e.target.closest('[data-del]')) { ss.splice(i, 1); curI = -1; save(); renderStrip(); renderSents(); toast('문장을 지웠어요'); return }
+  if (e.target.closest('[data-del]')) { ss.splice(i, 1); curI = selI = -1; save(); renderStrip(); renderSents(); toast('문장을 지웠어요'); return }
   const nb = e.target.closest('[data-nudge]'), hb = e.target.closest('[data-here]')
   if (nb || hb) {
     const k = (nb || hb).dataset.k
@@ -412,6 +416,7 @@ $('sents').addEventListener('click', e => {
     save(); renderStrip(); renderSents(); toast(k === 'end' ? '끝 시간 저장' : '시작 시간 저장'); return
   }
   if (syncing >= 0) return
+  selI = i
   playSent(i)
 })
 let pressT = null
@@ -441,7 +446,7 @@ $('bParse').onclick = () => {
   const d = wkData(week)
   d.raw = $('raw').value
   d.sents = parseRaw(d.raw, segA(), segB())
-  save(); curI = -1; renderAll()
+  save(); curI = selI = -1; renderAll()
   toast(d.sents.length ? `문장 ${d.sents.length}개로 나눴어요` : '구간 안 문장을 찾지 못했어요')
   if (d.sents.length) $('setup').open = false
 }
