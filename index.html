@@ -315,10 +315,15 @@ function renderStrip() {
   $('strip').innerHTML = ss.map((s, i) => `<i style="left:${Math.min(100, Math.max(0, (s.start - a) / (b - a) * 100))}%" data-i="${i}"></i>`).join('') + '<b></b>'
   $('tSeg').textContent = `${W().a} – ${W().b}`
 }
+// 재생 따라 문장 카드로 화면을 옮기는 건 글자가 보이는 모드에서만.
+// 가린 모드(D1·D2·D5)·글 쓰는 중·방금 직접 스크롤했을 때는 화면을 건드리지 않는다
+let touchedAt = 0
+;['touchmove', 'wheel'].forEach(ev => addEventListener(ev, () => { touchedAt = Date.now() }, { passive: true }))
+const canFollow = () => !MODES[mode - 1].hide && !/^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName || '') && Date.now() - touchedAt > 4000
 function renderCur(scroll) {
   document.querySelectorAll('.s').forEach(el => el.classList.toggle('cur', +el.dataset.i === curI))
   document.querySelectorAll('.strip i').forEach(el => el.classList.toggle('on', +el.dataset.i === curI))
-  if (scroll && curI >= 0) { const el = document.querySelector(`.s[data-i="${curI}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
+  if (scroll && curI >= 0 && canFollow()) { const el = document.querySelector(`.s[data-i="${curI}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }
 }
 function renderSents() {
   const m = MODES[mode - 1], ss = wkData(week).sents
