@@ -113,18 +113,22 @@ summary{cursor:pointer;font-weight:500;min-height:36px}
   <div class="sh"><h2 id="sentH">문장</h2><button class="tail" id="bTail" hidden></button></div>
   <div class="sents" id="sents"></div>
   <details id="setup">
-    <summary>스크립트 붙여넣기 · 시간 맞추기</summary>
+    <summary>대본 설정</summary>
+    <p class="note">대본과 시간은 자동으로 맞춰져요. 문장을 잘못 지웠거나 시간이 틀어졌으면 다시 불러오세요. 받아쓰기와 요약은 그대로 남아요.</p>
+    <div class="row"><button class="btn" id="bAuto">공식 대본 다시 불러오기</button></div>
+    <p class="note">아래는 직접 넣을 때만 써요.</p>
     <p class="note">lexfridman.com 트랜스크립트에서 이 구간 앞뒤를 넉넉히 복사해 붙이세요. (01:10:01) 같은 시간 표시가 있으면 구간 안 문장만 골라 시간을 자동으로 잡아요. 스크립트는 이 폰 브라우저에만 저장돼요.</p>
     <p class="row"><a id="trLink" target="_blank" rel="noopener">공식 트랜스크립트 열기 ↗</a></p>
     <textarea id="raw" placeholder="(01:10:01) Sam Altman: I think compute is going to be..."></textarea>
-    <div class="row"><button class="btn" id="bParse">문장으로 나누기</button><button class="btn ghost" id="bSync">⏱ 탭으로 시간 맞추기</button><button class="btn ghost" id="bSyncStop" hidden>그만</button><button class="btn ghost" id="bClear">지우기</button></div>
+    <div class="row"><button class="btn" id="bParse">문장으로 나누기</button><button class="btn ghost" id="bSync">⏱ 탭으로 시간 맞추기</button><button class="btn ghost" id="bSyncStop" hidden>그만</button></div>
     <p class="note" id="syncNote"></p>
   </details>
-  <p class="note ver">v0.1.5 · 12/16 · 고친 게 안 보이면 새로고침</p>
+  <p class="note ver">v0.2 · 12/16 · 고친 게 안 보이면 새로고침</p>
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="common.js?v=1"></script>
+<script src="sync.js?v=1"></script>
+<script src="common.js?v=2"></script>
 <script>
 {
 const MODES = [
@@ -158,7 +162,7 @@ S.lastIdx = idx
 
 const W = () => WEEKS[week - 1]
 const segA = () => sec(W().a)
-const segB = () => sec(W().b)
+const segB = () => { const ss = wkData(week).sents; return Math.max(sec(W().b), ss[ss.length - 1]?.end ?? 0) }
 
 // ---------- 스크립트 → 문장 ----------
 function parseRaw(raw, a, b) {
@@ -245,7 +249,7 @@ function playSent(i) {
   if (!ss[i]) return
   curI = i
   stopAt = sentEnd(i)
-  seek(ss[i].start - 0.2)
+  seek(ss[i].from ?? ss[i].start - 0.2)
   renderCur()
 }
 
@@ -266,7 +270,7 @@ setInterval(() => {
   }
   if (!playing) return
   if (stopAt !== null && t >= stopAt) {
-    if (one && curI >= 0) seek(ss[curI].start - 0.2)
+    if (one && curI >= 0) seek(ss[curI].from ?? ss[curI].start - 0.2)
     else { P.pauseVideo(); stopAt = null }
     return
   }
@@ -299,11 +303,10 @@ function renderCur(scroll) {
 function renderSents() {
   const m = MODES[mode - 1], ss = wkData(week).sents
   $('sentH').textContent = ss.length ? `문장 ${ss.length}개 · 누르면 그 문장만` : '문장'
-  $('bTail').hidden = !ss.length
+  $('bTail').hidden = !ss.length || ss.every(s => s.end != null)
   $('bTail').textContent = `끝 여유 +${tail()}s`
   if (!ss.length) {
-    $('sents').innerHTML = `<div class="empty">아직 스크립트가 없어요. 아래 <b>스크립트 붙여넣기</b>를 열어 이 구간 트랜스크립트를 붙여 주세요. 없어도 위 플레이어로 구간 반복은 돼요.</div>`
-    $('setup').open = true
+    $('sents').innerHTML = `<div class="empty">공식 대본을 불러오는 중이에요. 그동안에도 위 플레이어로 구간 반복은 돼요.</div>`
     return
   }
   $('sents').innerHTML = ss.map((s, i) => `<div class="s${m.hide ? ' hide' : ''}" data-i="${i}" role="button" tabindex="0">
@@ -348,8 +351,20 @@ function setRate(r) { rate = r; $('bRate').textContent = r.toFixed(2).replace(/0
 $('wk').onchange = () => {
   week = +$('wk').value; S.week = week; save(); curI = selI = -1; stopAt = null
   if (ready) P.loadVideoById({ videoId: W().vid, startSeconds: segA() })
-  renderAll()
+  renderAll(); fetchScript()
 }
+async function fetchScript(force) {
+  const n = week
+  save()
+  const r = await loadScript(n, force)
+  if (r === 'same') return
+  if (r === 'ok') S['w' + n] = { ...wkData(n), ...(({ sents, auto, old }) => ({ sents, auto, old, shift: 0 }))(readS()['w' + n]) }
+  save(); toast(SCRIPT_MSG[r])
+  if (n !== week) return
+  if (r === 'ok') { curI = selI = -1; stopAt = null; renderStrip(); renderSents() }
+  else if (!wkData(n).sents.length) $('sents').innerHTML = `<div class="empty">${SCRIPT_MSG[r]}. 아래 <b>대본 설정</b>에서 다시 불러올 수 있어요.</div>`
+}
+$('bAuto').onclick = () => { toast('불러오는 중이에요'); fetchScript(true) }
 $('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; mode = +b.dataset.d; S.mode = mode; save(); renderAll(); hideCC() }
 $('bStart').onclick = () => { stopAt = null; seek(segA()) }
 $('bBack').onclick = () => { stopAt = null; seek(now() - 3) }
@@ -378,6 +393,7 @@ $('sents').addEventListener('click', e => {
       if (curI === i && stopAt !== null) stopAt = ss[i].end
       if (nb && curI === i) { stopAt = ss[i].end; seek(Math.max(ss[i].start - 0.2, ss[i].end - 2)) }  // 바뀐 끝을 바로 들려준다
     } else {
+      delete ss[i].from
       ss[i].start = +(hb ? now() - 0.15 : ss[i].start + +nb.dataset.nudge).toFixed(2)
     }
     save(); renderStrip(); renderSents(); toast(k === 'end' ? '끝 시간 저장' : '시작 시간 저장'); return
@@ -412,12 +428,11 @@ $('panel').addEventListener('click', async e => {
 $('bParse').onclick = () => {
   const d = wkData(week)
   d.raw = $('raw').value
-  d.sents = parseRaw(d.raw, segA(), segB())
+  d.sents = parseRaw(d.raw, segA(), sec(W().b)); d.auto = SYNC_V
   save(); curI = selI = -1; renderAll()
   toast(d.sents.length ? `문장 ${d.sents.length}개로 나눴어요` : '구간 안 문장을 찾지 못했어요')
   if (d.sents.length) $('setup').open = false
 }
-$('bClear').onclick = () => { const d = wkData(week); d.raw = ''; d.sents = []; d.lastGrade = null; $('raw').value = ''; save(); renderAll() }
 
 // 탭으로 시간 맞추기: 구간 처음부터 재생, 문장이 시작될 때마다 큰 버튼을 누른다
 $('bSync').onclick = () => {
@@ -448,6 +463,7 @@ $('raw').value = wkData(week).raw
 renderAll()
 setRate(MODES[mode - 1].rate || 1)
 loadYT()
+fetchScript()
 }
 </script>
 </body>

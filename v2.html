@@ -112,7 +112,7 @@ dialog .top{display:flex;align-items:center;justify-content:space-between;margin
 <body>
 <div class="app" id="app">
   <div class="L">
-    <div class="head"><select id="wk" aria-label="주차"></select><a href="index.html">스크립트·설정</a></div>
+    <div class="head"><select id="wk" aria-label="주차"></select><a href="index.html">문장 목록</a></div>
     <div class="vid"><div id="yt"></div></div>
     <div class="strip" id="strip"></div>
     <div class="modes" id="modes"></div>
@@ -148,7 +148,8 @@ dialog .top{display:flex;align-items:center;justify-content:space-between;margin
 <dialog id="book" aria-labelledby="bookH"></dialog>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="common.js?v=1"></script>
+<script src="sync.js?v=1"></script>
+<script src="common.js?v=2"></script>
 <script>
 {
 addEventListener('pageshow', e => { if (e.persisted) location.reload() })
@@ -182,8 +183,6 @@ const ICON = {
 
 // ---------- 저장 ----------
 // 스크립트·문장 시간은 첫 화면과 같은 칸(KEY)을 매번 새로 읽고 쓴다. 이 화면만의 기록은 V
-const readS = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {} } catch (e) { return {} } }
-const patchS = fn => { const s = readS(); fn(s); try { localStorage.setItem(KEY, JSON.stringify(s)) } catch (e) {} }
 const blankWeek = () => ({ raw: '', sents: [], dict: '', und: null, sum: '' })
 const KEY2 = 'shadow-player-v2'
 let V = {}
@@ -202,8 +201,10 @@ let mode = S0.mode && S0.lastIdx === idx ? S0.mode : autoDay
 const remember = () => patchS(s => { s.week = week; s.mode = mode; s.lastIdx = idx })
 
 const W = () => WEEKS[week - 1]
-const segA = () => sec(W().a), segB = () => sec(W().b)
 let sents = []
+const segA = () => sec(W().a)
+// 마지막 문장이 구간 끝을 조금 넘으면 그 문장까지 듣는다
+const segB = () => Math.max(sec(W().b), sents[sents.length - 1]?.end ?? 0)
 const loadSents = () => { sents = (readS()['w' + week] || blankWeek()).sents }
 const tail = () => readS().tail ?? 1.5
 let tailS = tail()
@@ -211,7 +212,7 @@ const sentEnd = i => sents[i].end ?? (i + 1 < sents.length ? sents[i + 1].start 
 // 단어 표시는 끝 여유를 빼고 나눈다
 const speechEnd = i => Math.max(sents[i].start + 0.5, sents[i].end ?? (i + 1 < sents.length ? sents[i + 1].start : segB()))
 
-// ---------- 단어 시간 추정: 음절 수로 나눈다. 기능어는 짧게, 쉼표 뒤는 쉼 ----------
+// ---------- 단어 시간: 음성에서 잰 값(ws)이 있으면 그것, 없으면 추정: 음절 수로 나눈다. 기능어는 짧게, 쉼표 뒤는 쉼 ----------
 function syll(w) {
   const x = w.toLowerCase().replace(/[^a-z0-9]/g, '')
   if (!x) return 0
@@ -220,6 +221,7 @@ function syll(w) {
 }
 function timing(i) {
   const ws = sents[i].text.split(/\s+/).filter(Boolean)
+  if (sents[i].ws?.length === ws.length) return ws.map((w, k) => ({ w, t: sents[i].ws[k] }))
   const a = sents[i].start, d = speechEnd(i) - a
   const weight = ws.map(w => syll(w) * (FUNC.has(w.toLowerCase().replace(/[^a-z']/g, '')) ? 0.6 : 1) + (/[,;:]$/.test(w) ? 0.8 : 0))
   const total = weight.reduce((x, y) => x + y, 0) || 1
@@ -275,8 +277,9 @@ function playSent(i, dir) {
   if (!sents[i]) return
   stopMine()
   if (i !== cur) { cur = i; newSent(dir) }
-  seek(sents[i].start - 0.2)
+  seek(from(i))
 }
+const from = i => sents[i].from ?? sents[i].start - 0.2
 function step(d) {
   if (!sents.length) return
   const i = cur + d
@@ -308,7 +311,7 @@ setInterval(() => {
   if (!playing) return
   if (mode === 1) heardSec += Math.min(dt, 1) * rate
   if (sents.length && after !== 'go') {
-    if (t >= sentEnd(cur)) { if (after === 'rep') seek(sents[cur].start - 0.2); else P.pauseVideo() }
+    if (t >= sentEnd(cur)) { if (after === 'rep') seek(from(cur)); else P.pauseVideo() }
     return
   }
   if (t >= b) {
@@ -370,9 +373,9 @@ function renderText(dir) {
     return
   }
   if (!sents.length) {
-    const s = readS(), has = WEEKS.filter(w => s['w' + w.n]?.sents?.length)
-    el.innerHTML = `<div class="plain"><h2>${week}주차 스크립트가 아직 없어요</h2><p>첫 화면에서 한 번 붙여 넣으면 여기에 단어 자막으로 나와요.</p>
-      <a class="btn hot" href="index.html">스크립트 붙여넣기</a> ${has.map(w => `<button class="btn" data-week="${w.n}">${w.n}주차 열기</button>`).join(' ')}</div>`
+    el.innerHTML = failed === week
+      ? `<div class="plain"><h2>${week}주차 대본을 못 불러왔어요</h2><p>영상은 들을 수 있어요. 인터넷을 확인하고 다시 눌러 주세요.</p><button class="btn hot" id="bLoad">다시 불러오기</button></div>`
+      : `<div class="plain"><h2>대본 불러오는 중</h2><p>공식 대본에서 ${week}주차 구간만 가져오고 있어요.</p></div>`
     return
   }
   W8 = timing(cur)
@@ -437,6 +440,11 @@ function renderTune() {
   fit()
   $('bTune').textContent = tuneOpen ? '맞추기 닫기' : '시간 맞추기'
   if (!on) return
+  if (sents[cur].ws) {
+    const v = readS()['w' + week].shift || 0
+    $('tune').innerHTML = `<div><span>자막 전체 ${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}초</span><button class="btn" data-all="-0.1">더 빨리</button><button class="btn" data-all="0.1">더 늦게</button></div>`
+    return
+  }
   const row = (k, name, t) => `<div><span>${name} ${t}</span><button class="btn" data-t="${k}" data-by="-0.5">−0.5</button><button class="btn" data-t="${k}" data-by="0.5">+0.5</button><button class="btn" data-t="${k}">지금</button></div>`
   $('tune').innerHTML = row('start', '시작', fmt1(sents[cur].start)) + row('end', '끝', (sents[cur].end != null ? '' : '~') + fmt1(sentEnd(cur)))
 }
@@ -451,7 +459,15 @@ function openWeek(n) {
   week = n; cur = 0; loadSents(); remember()
   $('wk').value = n
   if (ready) { pend = { t: segA(), until: performance.now() + 4000 }; P.loadVideoById({ videoId: W().vid, startSeconds: segA() }) }
-  renderStrip(); setMode(mode)
+  renderStrip(); setMode(mode); fetchScript()
+}
+let failed = 0
+async function fetchScript() {
+  const n = week, r = await loadScript(n)
+  if (r === 'same') return
+  if (r !== 'ok') { failed = n; toast(SCRIPT_MSG[r]) } else failed = 0
+  if (n !== week) return
+  loadSents(); cur = 0; renderStrip(); setMode(mode)
 }
 
 // ---------- 소리장: 안 들린 단어 모으기 ----------
@@ -582,8 +598,7 @@ $('strip').onclick = e => {
   seek(t)
 }
 $('text').addEventListener('click', e => {
-  const wk = e.target.closest('[data-week]')
-  if (wk) { openWeek(+wk.dataset.week); return }
+  if (e.target.id === 'bLoad') { failed = 0; renderText(); fetchScript(); return }
   if (e.target.id === 'bScore') { copy(`${week}주차 D2 정답률 ${dictTotal().pct}% (새 화면, 문장별)\n` + sents.map((s, i) => `${i + 1}. ${vw(week).dict[s.text]}`).join('\n')); return }
   const b = e.target.closest('.w'); if (!b) return
   const k = +b.dataset.k
@@ -612,6 +627,7 @@ $('dictIn').onblur = () => $('app').classList.remove('typing')
 $('bTune').onclick = () => { tuneOpen = !tuneOpen; renderTune() }
 $('tune').onclick = e => {
   const b = e.target.closest('button'); if (!b) return
+  if (b.dataset.all) { shiftWeek(week, +b.dataset.all); loadSents(); renderStrip(); renderText(); renderTune(); return }
   const k = b.dataset.t, by = b.dataset.by, s = sents[cur]
   let v = by ? (k === 'end' ? sentEnd(cur) : s.start) + +by : now() - (k === 'start' ? 0.15 : 0)
   if (k === 'end') v = Math.max(v, s.start + 0.5)
@@ -648,6 +664,7 @@ addEventListener('keydown', e => {
 $('wk').innerHTML = WEEKS.map(w => `<option value="${w.n}">${w.n}주차 · ${esc(w.guest)}</option>`).join('')
 $('wk').value = week
 loadSents(); renderStrip(); renderPlay(); setMode(mode)
+fetchScript()
 document.fonts?.ready.then(fit)
 loadYT()
 }
