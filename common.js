@@ -58,9 +58,9 @@ function splitLong(ws) {
   }
   return [...splitLong(ws.slice(0, at)), ...splitLong(ws.slice(at))]
 }
-// 공식 대본 HTML + 시각 → 문장. 글자 수가 하나라도 다르면(대본이 고쳐짐) null
+// 공식 대본 HTML + 시각 → { sents: 구간 문장, more: 뒤 1분 문장(D4 받아쓰기) }. 글자 수가 하나라도 다르면(대본이 고쳐짐) null
 function buildSents(n, htmlText) {
-  const a = sec(WEEKS[n - 1].a), T = SYNC[n], N = T.length / 3, ws = []
+  const a = sec(WEEKS[n - 1].a), M = SYNC[n].length / 3, T = [...SYNC[n], ...MORE[n][0]], N = T.length / 3, ws = []
   for (const g of new DOMParser().parseFromString(htmlText, 'text/html').querySelectorAll('.ts-segment')) {
     const pick = c => g.querySelector('.ts-' + c)?.textContent || ''
     const m = pick('timestamp').match(/\d+(?::\d+)+/)
@@ -76,18 +76,22 @@ function buildSents(n, htmlText) {
     ws[k].w = ws[k].w.replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
   }
   const groups = []
-  ws.forEach((x, k) => { if (!k || x.cut || /[.?!]["')]?$/.test(ws[k - 1].w)) groups.push([]); groups[groups.length - 1].push(x) })
+  ws.forEach((x, k) => { if (!k || k === M || x.cut || /[.?!]["')]?$/.test(ws[k - 1].w)) groups.push([]); groups[groups.length - 1].push(x) })
   const r2 = v => Math.round(v * 100) / 100
   const parts = groups.flatMap(splitLong)
-  return parts.map((g, i) => {
+  let who = ''
+  const all = parts.map((g, i) => {
+    who = g[0].who || who
     const s = g[0].s, e = g[g.length - 1].e
     const before = i ? parts[i - 1][parts[i - 1].length - 1].e : s - 1, after = i + 1 < parts.length ? parts[i + 1][0].s : e + 1
     return {
       start: r2(s), from: r2(s - Math.min(0.2, Math.max(0.05, s - before))),   // 앞 문장 끝소리가 섞이지 않게
       end: r2(Math.max(e + 0.12, Math.min(e + 0.35, after))),                  // 끝소리가 잘리지 않게
-      text: g.map(x => x.w).join(' '), who: g[0].who, ws: g.map(x => r2(x.s)),
+      text: g.map(x => x.w).join(' '), who: g[0] === ws[M] ? who : g[0].who, ws: g.map(x => r2(x.s)),
     }
   })
+  const cut = parts.findIndex(g => g[0] === ws[M])
+  return { sents: all.slice(0, cut), more: all.slice(cut) }
 }
 // 이 주차 문장을 채운다. 이미 최신이면 아무것도 하지 않는다. 돌려주는 값: 'ok' | 'same' | 'changed' | 'offline'
 const loading = {}
@@ -97,13 +101,16 @@ function loadScript(n, force) {
     try {
       const slug = WEEKS[n - 1].tr.replace(/\/$/, '').split('/').pop()
       const r = await fetch(`https://lexfridman.com/wp-json/wp/v2/posts?slug=${slug}&_fields=content`, { signal: AbortSignal.timeout(30000) })
-      const sents = buildSents(n, (await r.json())[0].content.rendered)
-      if (!sents) return 'changed'
+      const got = buildSents(n, (await r.json())[0].content.rendered)
+      if (!got) return 'changed'
+      // 시간 자료만 새로워진 것이면 맞춰 둔 '자막 전체' 값은 이어 간다
+      const keep = force ? 0 : readS()['w' + n]?.shift || 0
       patchS(s => {
         const d = s['w' + n] ||= { raw: '', sents: [], dict: '', und: null, sum: '' }
         if (d.sents.length && !d.auto) d.old = d.sents   // 직접 붙여 넣고 맞춘 문장은 따로 남긴다
-        d.sents = sents; d.auto = SYNC_V; d.shift = 0
+        d.sents = got.sents; d.more = got.more; d.auto = SYNC_V; d.shift = 0
       })
+      if (keep) shiftWeek(n, keep)
       return 'ok'
     } catch (e) { return 'offline' } finally { delete loading[n] }
   })()
@@ -113,5 +120,5 @@ const SCRIPT_MSG = { ok: '대본을 불러왔어요', changed: '공식 대본이
 const shiftWeek = (n, by) => patchS(s => {
   const d = s['w' + n]; if (!d) return
   d.shift = Math.round(((d.shift || 0) + by) * 100) / 100
-  d.sents.forEach(x => { for (const k of ['start', 'from', 'end']) if (x[k] != null) x[k] = +(x[k] + by).toFixed(2); if (x.ws) x.ws = x.ws.map(v => +(v + by).toFixed(2)) })
+  ;[...d.sents, ...(d.more || [])].forEach(x => { for (const k of ['start', 'from', 'end']) if (x[k] != null) x[k] = +(x[k] + by).toFixed(2); if (x.ws) x.ws = x.ws.map(v => +(v + by).toFixed(2)) })
 })

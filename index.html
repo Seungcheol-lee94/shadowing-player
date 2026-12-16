@@ -123,12 +123,12 @@ summary{cursor:pointer;font-weight:500;min-height:36px}
     <div class="row"><button class="btn" id="bParse">문장으로 나누기</button><button class="btn ghost" id="bSync">⏱ 탭으로 시간 맞추기</button><button class="btn ghost" id="bSyncStop" hidden>그만</button></div>
     <p class="note" id="syncNote"></p>
   </details>
-  <p class="note ver">v0.2 · 12/16 · 고친 게 안 보이면 새로고침</p>
+  <p class="note ver">v0.3 · 12/17 · 고친 게 안 보이면 새로고침</p>
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="sync.js?v=1"></script>
-<script src="common.js?v=2"></script>
+<script src="sync.js?v=2"></script>
+<script src="common.js?v=3"></script>
 <script>
 {
 const MODES = [
@@ -137,7 +137,7 @@ const MODES = [
   {d:3,k:'오버래핑',t:'연음·강세 보며 동시에 읽기',p:'스크립트를 보면서 영상과 동시에 소리 내어 읽어요. 위 들을 포인트를 먼저 보세요.'},
   {d:4,k:'0.75배속',t:'스크립트 보며 쉐도잉 0.75배속',p:'반 박자 뒤에서 따라 말해요. 막히는 문장은 1문장 반복으로.',rate:.75},
   {d:5,k:'노 스크립트',t:'스크립트 없이 쉐도잉 1.0배속',p:'문장은 가려져 있어요. 막히면 카드를 길게 눌러 잠깐 보기.',hide:true,peek:true},
-  {d:6,k:'녹음',t:'내 쉐도잉 녹음 → 원본과 비교',p:'녹음 기능은 다음 버전에 들어가요. 지금은 폰 녹음 앱으로 녹음하고 원본과 번갈아 들어요.'},
+  {d:6,k:'녹음',t:'내 쉐도잉 녹음 → 원본과 비교',p:'녹음은 위 <b>새 화면</b>에 있어요. 문장마다 녹음하고 원본과 번갈아 들어요.'},
   {d:7,k:'1분 요약',t:'구간 내용을 영어로 1분 요약',p:'말하기 전에 핵심 3줄을 영어로 적어 보고, 소리 내어 1분 말해요. 적은 글은 복사해서 선생님께.',sum:true},
 ]
 const $ = id => document.getElementById(id)
@@ -320,7 +320,7 @@ function renderSents() {
 }
 function renderPanel() {
   const m = MODES[mode - 1], d = wkData(week)
-  $('task').innerHTML = `<b>D${m.d} · ${esc(m.t)}</b><p>${esc(m.p)}</p>`
+  $('task').innerHTML = `<b>D${m.d} · ${esc(m.t)}</b><p>${m.p}</p>`
   let h = ''
   if (m.d === 1) h = `<h2>알아들은 비율</h2><input type="range" id="und" min="0" max="100" step="5" value="${d.und ?? 30}"><p class="note" id="undV">${d.und ?? '–'}%${d.und != null ? ' 저장됨' : ' · 움직이면 저장돼요'}</p>`
   if (m.d === 3 || m.d === 4) h = `<h2>들을 포인트</h2><div class="pts">${W().pts.map(p => `<div class="pt"><div class="en">${esc(p[0])}</div><div class="so">${esc(p[1])}</div><div class="ko">${esc(p[2])}</div></div>`).join('')}</div>`
@@ -358,7 +358,7 @@ async function fetchScript(force) {
   save()
   const r = await loadScript(n, force)
   if (r === 'same') return
-  if (r === 'ok') S['w' + n] = { ...wkData(n), ...(({ sents, auto, old }) => ({ sents, auto, old, shift: 0 }))(readS()['w' + n]) }
+  if (r === 'ok') S['w' + n] = { ...wkData(n), ...(({ sents, more, auto, old, shift }) => ({ sents, more, auto, old, shift }))(readS()['w' + n]) }
   save(); toast(SCRIPT_MSG[r])
   if (n !== week) return
   if (r === 'ok') { curI = selI = -1; stopAt = null; renderStrip(); renderSents() }

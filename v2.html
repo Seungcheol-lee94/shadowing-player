@@ -87,6 +87,18 @@ button{cursor:pointer;touch-action:manipulation}
 .foot .play svg{width:28px;height:28px;fill:currentColor}
 /* 자판이 올라오면 영상·문장·입력칸만 남긴다 */
 .typing .head,.typing .modes,.typing .foot,.typing .rail,.typing .info{display:none}
+.parts{display:flex;gap:4px}
+.info .parts button{margin:0;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:0 10px;white-space:nowrap}
+.info .parts button.on{background:var(--card);color:var(--ink);border-color:var(--mute)}
+.info .cnt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info #bTune{flex:none;white-space:nowrap}
+.sum{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.sum textarea{flex:1;min-height:64px;width:100%;resize:none;font:inherit;font-size:17px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.sum p{margin:0;font-size:14px;color:var(--mute)}
+.sum .btn{align-self:flex-start}
+/* 요약을 쓸 때는 영상도 접어 쓰는 칸을 넓힌다 */
+.summing .L{display:none}
+.summing .text{padding-top:8px}
 .tuning .say,.typing .tune,.tuning #bRec,.tuning #bBook{display:none}
 .typing .stage{grid-template-columns:minmax(0,1fr)}
 
@@ -148,8 +160,8 @@ dialog .top{display:flex;align-items:center;justify-content:space-between;margin
 <dialog id="book" aria-labelledby="bookH"></dialog>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="sync.js?v=1"></script>
-<script src="common.js?v=2"></script>
+<script src="sync.js?v=2"></script>
+<script src="common.js?v=3"></script>
 <script>
 {
 addEventListener('pageshow', e => { if (e.persisted) location.reload() })
@@ -157,7 +169,8 @@ const $ = id => document.getElementById(id)
 const toast = m => { const el = $('toast'); el.textContent = m; el.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('on'), 2000) }
 const copy = async t => { try { await navigator.clipboard.writeText(t); toast('복사했어요. 선생님께 붙여 주세요') } catch (e) { toast('복사가 막혔어요') } }
 
-// cap: 자막 상태(none 없음 · dict 빈칸 · show 보임 · blur 흐림), after: 문장이 끝나면(go 이어서 · stop 멈춤 · rep 반복)
+// part: 1이면 구간 바로 뒤 1분(D4에서 처음 듣는 말로 받아쓰기)
+// cap: 자막 상태(none 없음 · sum 요약 쓰는 칸 · dict 빈칸 · show 보임 · blur 흐림), after: 문장이 끝나면(go 이어서 · stop 멈춤 · rep 반복)
 const MODES = {
   1: { k: '자막 없이 듣기', cap: 'none', after: 'go' },
   2: { k: '받아쓰기', cap: 'dict', after: 'stop' },
@@ -165,7 +178,7 @@ const MODES = {
   4: { k: '0.75배속 쉐도잉', cap: 'show', after: 'stop', rate: .75, pts: true },
   5: { k: '가리고 쉐도잉', cap: 'blur', after: 'stop' },
   6: { k: '녹음해서 비교', cap: 'show', after: 'stop' },
-  7: { k: '1분 요약', cap: 'show', after: 'go' },
+  7: { k: '1분 요약', cap: 'sum', after: 'go' },
 }
 const AFTER = { go: '이어서', stop: '멈춤', rep: '반복' }
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
@@ -201,11 +214,12 @@ let mode = S0.mode && S0.lastIdx === idx ? S0.mode : autoDay
 const remember = () => patchS(s => { s.week = week; s.mode = mode; s.lastIdx = idx })
 
 const W = () => WEEKS[week - 1]
+let part = 0
 let sents = []
-const segA = () => sec(W().a)
+const segA = () => part && sents.length ? from(0) : sec(W().a)
 // 마지막 문장이 구간 끝을 조금 넘으면 그 문장까지 듣는다
-const segB = () => Math.max(sec(W().b), sents[sents.length - 1]?.end ?? 0)
-const loadSents = () => { sents = (readS()['w' + week] || blankWeek()).sents }
+const segB = () => Math.max(part ? 0 : sec(W().b), sents[sents.length - 1]?.end ?? 0)
+const loadSents = () => { const d = readS()['w' + week] || blankWeek(); sents = part ? d.more || [] : d.sents }
 const tail = () => readS().tail ?? 1.5
 let tailS = tail()
 const sentEnd = i => sents[i].end ?? (i + 1 < sents.length ? sents[i + 1].start : segB()) + tailS
@@ -357,12 +371,13 @@ function dictTotal() {
 
 function newSent(dir) {
   shown = new Set(); nowK = -1
-  clearRec()
+  if (mode !== 7) clearRec()   // 요약 녹음은 문장이 바뀌어도 둔다
   $('dictIn').value = sents[cur] ? vw(week).dict[sents[cur].text] ?? '' : ''
   renderText(dir); renderInfo(); renderTune()
 }
-function renderText(dir) {
+function renderText(dir, redo) {
   const el = $('text'), v = vw(week)
+  if (cap === 'sum' && !redo && $('sum')) return   // 쓰는 중에 칸을 다시 그리지 않는다
   W8 = []
   nowK = -1
   if (cap === 'none') {
@@ -370,6 +385,12 @@ function renderText(dir) {
     el.innerHTML = `<div class="plain"><h2>화면 말고 소리만</h2><div class="dots" aria-label="${v.heard}번 들음">${[0, 1, 2].map(i => `<i class="${v.heard > i ? 'on' : ''}"></i>`).join('')}</div>
       <p>구간 끝까지 들으면 동그라미가 하나씩 차요. 다 듣고 알아들은 만큼 표시해요.</p>
       <input type="range" id="und" min="0" max="100" step="5" value="${und ?? 30}" aria-label="알아들은 비율"><p id="undV">${und == null ? '아직 표시 안 함' : '알아들음 ' + und + '%'}</p></div>`
+    return
+  }
+  if (cap === 'sum') {
+    el.innerHTML = `<div class="sum"><p>핵심 3줄을 영어로 적고, <b>녹음</b>을 눌러 1분 동안 말해요. 대본이 필요하면 <b>대본</b>을 눌러요.</p>
+      <textarea id="sum" aria-label="영어 요약" autocapitalize="sentences" placeholder="${esc(W().guest)} says…">${esc((readS()['w' + week] || {}).sum || '')}</textarea>
+      <button class="btn hot" id="bSum">선생님께 보낼 글 복사</button></div>`
     return
   }
   if (!sents.length) {
@@ -380,8 +401,9 @@ function renderText(dir) {
   }
   W8 = timing(cur)
   const text = sents[cur].text, marks = new Set(v.marks[text] || [])
-  const pts = MODES[mode].pts ? pointsIn(W8.map(x => x.w)) : []
   const res = cap === 'dict' ? dictHits(cur) : null
+  // 처음 듣는 뒤 1분에서는 답을 적은 다음에만 들을 포인트를 보여 준다
+  const pts = MODES[mode].pts && (cap !== 'dict' || res) ? pointsIn(W8.map(x => x.w)) : []
   const html = W8.map((x, i) => {
     const c = ['w']
     if (cap === 'blur' && !shown.has(i)) c.push('blur')
@@ -393,7 +415,6 @@ function renderText(dir) {
     return `<button class="${c.join(' ')}" data-k="${i}"${hidden ? ' aria-label="가린 단어"' : ''}>${c.includes('blank') ? '·' : esc(x.w)}</button>`
   }).join('')
   let extra = pts.map(({ p }) => `<p class="say"><b>${esc(p[1])}</b>${esc(p[2])}</p>`).join('')
-  if (mode === 7) extra += `<p class="say"><a class="btn" href="index.html">요약 글 쓰기</a></p>`
   if (res) {
     const all = dictTotal()
     extra += `<p class="say"><b>${res.g.pct}%</b>이 문장 · ${all.done}/${sents.length}문장 합계 ${all.pct}%</p>`
@@ -411,10 +432,15 @@ function fit() {
 }
 new ResizeObserver(fit).observe($('text'))
 
+const TEXT = () => cap !== 'none' && cap !== 'sum'   // 문장 자막이 있는 상태
 function renderInfo() {
   const who = sents.slice(0, cur + 1).reverse().find(s => s.who)?.who
-  $('info').innerHTML = `<b>${MODES[mode].k}</b>${sents.length && cap !== 'none' ? ` · ${cur + 1}/${sents.length}${who ? ' · ' + esc(who) : ''}` : ''}`
-  $('bTune').hidden = !sents.length || cap === 'none'
+  const at = sents.length && TEXT() ? `${cur + 1}/${sents.length}${who ? ' · ' + esc(who) : ''}` : ''
+  $('info').className = mode === 4 ? 'parts' : 'cnt'
+  $('info').innerHTML = mode === 4
+    ? `<button data-part="0" class="${part ? '' : 'on'}" aria-pressed="${!part}">쉐도잉${part ? '' : ' ' + at.split(' ')[0]}</button><button data-part="1" class="${part ? 'on' : ''}" aria-pressed="${!!part}">뒤 1분 받아쓰기${part ? ' ' + at.split(' ')[0] : ''}</button>`
+    : `<b>${MODES[mode].k}</b>${at && ' · ' + at}`
+  $('bTune').hidden = !sents.length || !TEXT()
 }
 function renderStrip() {
   const a = segA(), b = segB()
@@ -424,7 +450,7 @@ function renderPlay() { $('bPlay').innerHTML = svg(playing ? ICON.pause : ICON.p
 function renderRail() {
   const n = phrases(week).length, hid = cap !== 'show'
   $('bAfter').innerHTML = svg(ICON[after]) + AFTER[after]; $('bAfter').classList.toggle('on', after === 'rep')
-  $('bCap').innerHTML = svg(hid ? ICON.hide : ICON.show) + (hid ? '가림' : '자막')
+  $('bCap').innerHTML = svg(hid ? ICON.hide : ICON.show) + (cap === 'sum' ? '대본' : hid ? '가림' : '자막')
   $('bRate').innerHTML = `<span class="num">${rate}×</span>속도`; $('bRate').classList.toggle('on', rate !== 1)
   $('bRec').hidden = cap === 'dict'
   $('bRec').innerHTML = svg(ICON.mic) + (rec ? '그만' : '녹음'); $('bRec').classList.toggle('rec', !!rec)
@@ -434,7 +460,7 @@ function renderModes() {
   $('modes').innerHTML = Object.keys(MODES).map(d => `<button data-d="${d}" class="${+d === mode ? 'on' : ''}${+d === autoDay && week === autoWeek ? ' today' : ''}" aria-label="D${d} ${MODES[d].k}" aria-pressed="${+d === mode}">D${d}</button>`).join('')
 }
 function renderTune() {
-  const on = tuneOpen && sents.length && cap !== 'none'
+  const on = tuneOpen && sents.length && TEXT()
   $('tune').hidden = !on
   $('app').classList.toggle('tuning', !!on)
   fit()
@@ -448,15 +474,20 @@ function renderTune() {
   const row = (k, name, t) => `<div><span>${name} ${t}</span><button class="btn" data-t="${k}" data-by="-0.5">−0.5</button><button class="btn" data-t="${k}" data-by="0.5">+0.5</button><button class="btn" data-t="${k}">지금</button></div>`
   $('tune').innerHTML = row('start', '시작', fmt1(sents[cur].start)) + row('end', '끝', (sents[cur].end != null ? '' : '~') + fmt1(sentEnd(cur)))
 }
-function setMode(m) {
-  mode = m; after = MODES[m].after; cap = MODES[m].cap; heardSec = 0
+// 이 모드의 기본 상태. D4의 뒤 1분은 받아쓰기(1.0배속)로 바뀐다
+const baseOf = () => part ? { cap: 'dict', after: 'stop' } : MODES[mode]
+function setMode(m, p = 0) {
+  const moved = p !== part
+  mode = m; part = p; after = baseOf().after; cap = baseOf().cap; heardSec = 0
+  if (moved) { if (playing) P.pauseVideo(); cur = 0; loadSents(); renderStrip() }
+  clearRec()
   $('dict').hidden = cap !== 'dict' || !sents.length
-  setRate(MODES[m].rate || 1)
-  renderModes(); newSent(); renderRail()
+  setRate(baseOf().rate || 1)
+  renderModes(); newSent(); if (cap === 'sum') renderText('', true); renderRail()
 }
 function setRate(r) { rate = r; if (ready) P.setPlaybackRate(r); renderRail() }
 function openWeek(n) {
-  week = n; cur = 0; loadSents(); remember()
+  week = n; part = 0; cur = 0; loadSents(); remember()
   $('wk').value = n
   if (ready) { pend = { t: segA(), until: performance.now() + 4000 }; P.loadVideoById({ videoId: W().vid, startSeconds: segA() }) }
   renderStrip(); setMode(mode); fetchScript()
@@ -467,7 +498,7 @@ async function fetchScript() {
   if (r === 'same') return
   if (r !== 'ok') { failed = n; toast(SCRIPT_MSG[r]) } else failed = 0
   if (n !== week) return
-  loadSents(); cur = 0; renderStrip(); setMode(mode)
+  loadSents(); cur = 0; renderStrip(); setMode(mode, part)
 }
 
 // ---------- 소리장: 안 들린 단어 모으기 ----------
@@ -505,6 +536,9 @@ $('book').onclick = e => {
     const it = all[+go.dataset.go]
     d.close()
     if (it.n !== week) openWeek(it.n)
+    const has = p => ((readS()['w' + week] || {})[p ? 'more' : 'sents'] || []).some(s => s.text === it.text)
+    if (has(1) ? !part : part) setMode(has(1) ? 4 : mode, has(1) ? 1 : 0)
+    if (cap === 'none' || cap === 'sum') { cap = 'show'; renderText(); renderInfo(); renderRail() }
     const i = sents.findIndex(s => s.text === it.text)
     if (i < 0) { toast('이 문장은 스크립트에서 지워졌어요'); return }
     if (after === 'go') { after = 'rep'; renderRail() }
@@ -532,17 +566,17 @@ $('bRec').onclick = async () => {
   const at = cur
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    if (at !== cur) { stream.getTracks().forEach(t => t.stop()); return }
+    if (at !== cur && mode !== 7) { stream.getTracks().forEach(t => t.stop()); return }
     const parts = [], r = new MediaRecorder(stream), t0 = Date.now()
     r.ondataavailable = e => parts.push(e.data)
     r.onstop = () => {
       clearInterval(recTimer); stream.getTracks().forEach(t => t.stop()); rec = null
       mineURL = URL.createObjectURL(new Blob(parts, { type: r.mimeType }))
-      $('recBar').innerHTML = `<button class="btn" data-r="orig"${sents.length ? '' : ' hidden'}>원본 듣기</button><button class="btn hot" data-r="mine">내 녹음 듣기</button><button class="btn" data-r="x" aria-label="녹음 지우기">✕</button>`
+      $('recBar').innerHTML = `<button class="btn" data-r="orig"${sents.length && mode !== 7 ? '' : ' hidden'}>원본 듣기</button><button class="btn hot" data-r="mine">내 녹음 듣기</button><button class="btn" data-r="x" aria-label="녹음 지우기">✕</button>`
       renderRail()
     }
     r.start(); rec = r
-    const show = () => { $('recBar').innerHTML = `<span class="sp">녹음 중 ${fmt(Math.floor((Date.now() - t0) / 1000))} · 따라 말해 보세요</span><button class="btn hot" data-r="stop">그만</button>` }
+    const show = () => { $('recBar').innerHTML = `<span class="sp">녹음 중 ${fmt(Math.floor((Date.now() - t0) / 1000))}${mode === 7 ? ' / 1:00 · 영어로 요약해요' : ' · 따라 말해 보세요'}</span><button class="btn hot" data-r="stop">그만</button>` }
     show(); recTimer = setInterval(show, 1000); $('recBar').hidden = false
   } catch (e) {
     toast(e.name === 'NotAllowedError' ? '마이크가 막혀 있어요. 주소창 왼쪽 아이콘에서 마이크를 허용해 주세요' : '마이크를 켜지 못했어요')
@@ -558,6 +592,7 @@ $('recBar').onclick = e => {
 
 // ---------- 누르기 ----------
 $('modes').onclick = e => { const b = e.target.closest('button'); if (b) { setMode(+b.dataset.d); remember() } }
+$('info').onclick = e => { const b = e.target.closest('[data-part]'); if (b && +b.dataset.part !== part) setMode(4, +b.dataset.part) }
 $('wk').onchange = () => openWeek(+$('wk').value)
 $('bPrev').onclick = () => step(-1)
 $('bNext').onclick = () => step(1)
@@ -580,7 +615,7 @@ $('bAfter').onclick = () => {
   toast({ go: '문장이 끝나면 다음 문장으로 이어져요', stop: '문장이 끝나면 멈춰요', rep: '이 문장을 계속 반복해요' }[after])
 }
 $('bCap').onclick = () => {
-  const hid = MODES[mode].cap === 'show' ? 'blur' : MODES[mode].cap
+  const hid = baseOf().cap === 'show' ? 'blur' : baseOf().cap
   cap = cap === 'show' ? hid : 'show'
   shown = new Set()
   $('dict').hidden = cap !== 'dict' || !sents.length
@@ -599,7 +634,12 @@ $('strip').onclick = e => {
 }
 $('text').addEventListener('click', e => {
   if (e.target.id === 'bLoad') { failed = 0; renderText(); fetchScript(); return }
-  if (e.target.id === 'bScore') { copy(`${week}주차 D2 정답률 ${dictTotal().pct}% (새 화면, 문장별)\n` + sents.map((s, i) => `${i + 1}. ${vw(week).dict[s.text]}`).join('\n')); return }
+  if (e.target.id === 'bSum') {
+    const t = $('sum').value.trim()
+    if (t) copy(`${week}주차 D7 1분 요약:\n${t}`); else toast('요약을 먼저 적어 주세요')
+    return
+  }
+  if (e.target.id === 'bScore') { copy(`${week}주차 ${part ? 'D4 뒤 1분 받아쓰기' : 'D2'} 정답률 ${dictTotal().pct}% (새 화면, 문장별)\n` + sents.map((s, i) => `${i + 1}. ${vw(week).dict[s.text]}`).join('\n')); return }
   const b = e.target.closest('.w'); if (!b) return
   const k = +b.dataset.k
   if (b.classList.contains('blank')) return
@@ -610,6 +650,7 @@ $('text').addEventListener('click', e => {
   if (!had && !V.told) { V.told = 1; saveV(); toast('소리장에 모았어요. 다시 누르면 빠져요') }
 })
 $('text').addEventListener('input', e => {
+  if (e.target.id === 'sum') { patchS(s => { (s['w' + week] ||= blankWeek()).sum = e.target.value }); return }
   if (e.target.id !== 'und') return
   patchS(s => { (s['w' + week] ||= blankWeek()).und = +e.target.value })
   $('undV').textContent = '알아들음 ' + e.target.value + '%'
@@ -621,6 +662,13 @@ $('dict').onsubmit = e => {
   vw(week).dict[sents[cur].text] = v; saveV()
   $('dictIn').blur(); renderText()
 }
+// 요약 쓰는 칸: 자판이 올라오면 영상을 접는다
+$('text').addEventListener('focusin', e => { if (e.target.id === 'sum') { if (playing) P.pauseVideo(); $('app').classList.add('typing', 'summing') } })
+$('text').addEventListener('focusout', e => { if (e.target.id === 'sum') $('app').classList.remove('typing', 'summing') })
+$('text').addEventListener('mousedown', e => { if (e.target.id === 'bSum') e.preventDefault() })
+// 안드로이드에서 '뒤로'로 자판만 내리면 칸은 눌린 채 남는다: 화면 높이가 다시 커지면 풀어 준다
+let vh = innerHeight
+addEventListener('resize', () => { if (innerHeight > vh + 120 && $('app').classList.contains('typing')) document.activeElement?.blur(); vh = innerHeight })
 $('dictIn').onfocus = () => $('app').classList.add('typing')
 $('dictIn').onblur = () => $('app').classList.remove('typing')
 
@@ -632,7 +680,7 @@ $('tune').onclick = e => {
   let v = by ? (k === 'end' ? sentEnd(cur) : s.start) + +by : now() - (k === 'start' ? 0.15 : 0)
   if (k === 'end') v = Math.max(v, s.start + 0.5)
   v = +v.toFixed(2)
-  patchS(all => { const t = all['w' + week]?.sents.find(x => x.text === s.text && x.start === s.start); if (t) t[k] = v })
+  patchS(all => { const t = all['w' + week]?.[part ? 'more' : 'sents'].find(x => x.text === s.text && x.start === s.start); if (t) t[k] = v })
   loadSents(); renderStrip(); renderText(); renderTune()
   // 바뀐 자리를 바로 들려준다
   if (by) seek(k === 'end' ? Math.max(s.start - 0.2, v - 2) : v - 0.2)
@@ -643,17 +691,17 @@ let t0 = null
 const stage = $('text')
 stage.addEventListener('touchstart', e => {
   const p = e.touches[0]
-  t0 = e.touches.length === 1 && !e.target.closest('input') ? { x: p.clientX, y: p.clientY, top: stage.scrollTop <= 0, end: stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 2 } : null
+  t0 = e.touches.length === 1 && !e.target.closest('input,textarea') ? { x: p.clientX, y: p.clientY, top: stage.scrollTop <= 0, end: stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 2 } : null
 }, { passive: true })
 stage.addEventListener('touchend', e => {
-  if (!t0 || cap === 'none') return
+  if (!t0 || !TEXT()) return
   const p = e.changedTouches[0], dx = p.clientX - t0.x, dy = p.clientY - t0.y, s = t0
   t0 = null
   if (Math.abs(dy) < 45 || Math.abs(dy) < Math.abs(dx) * 1.3) return
   if (dy < 0 ? s.end : s.top) step(dy < 0 ? 1 : -1)
 })
 addEventListener('keydown', e => {
-  if (/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName) && e.key === ' ' || /^(INPUT|SELECT)$/.test(e.target.tagName) || $('book').open) return
+  if (/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName) && e.key === ' ' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $('book').open) return
   if (e.key === 'ArrowDown') step(1)
   else if (e.key === 'ArrowUp') step(-1)
   else if (e.key === ' ') $('bPlay').click()
