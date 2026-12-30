@@ -123,12 +123,12 @@ summary{cursor:pointer;font-weight:500;min-height:36px}
     <div class="row"><button class="btn" id="bParse">문장으로 나누기</button><button class="btn ghost" id="bSync">⏱ 탭으로 시간 맞추기</button><button class="btn ghost" id="bSyncStop" hidden>그만</button></div>
     <p class="note" id="syncNote"></p>
   </details>
-  <p class="note ver">v0.3 · 12/17 · 고친 게 안 보이면 새로고침</p>
+  <p class="note ver">v0.4 · 12/30 · 고친 게 안 보이면 새로고침</p>
 </main>
 <div class="toast" id="toast"></div>
 
-<script src="sync.js?v=2"></script>
-<script src="common.js?v=3"></script>
+<script src="sync.js?v=3"></script>
+<script src="common.js?v=4"></script>
 <script>
 {
 const MODES = [
@@ -358,7 +358,7 @@ async function fetchScript(force) {
   save()
   const r = await loadScript(n, force)
   if (r === 'same') return
-  if (r === 'ok') S['w' + n] = { ...wkData(n), ...(({ sents, more, auto, old, shift }) => ({ sents, more, auto, old, shift }))(readS()['w' + n]) }
+  if (r === 'ok') S['w' + n] = { ...wkData(n), ...(({ sents, more, more2, auto, old, shift }) => ({ sents, more, more2, auto, old, shift }))(readS()['w' + n]) }
   save(); toast(SCRIPT_MSG[r])
   if (n !== week) return
   if (r === 'ok') { curI = selI = -1; stopAt = null; renderStrip(); renderSents() }

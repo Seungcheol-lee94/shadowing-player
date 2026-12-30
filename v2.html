@@ -160,8 +160,8 @@ dialog .top{display:flex;align-items:center;justify-content:space-between;margin
 <dialog id="book" aria-labelledby="bookH"></dialog>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="sync.js?v=2"></script>
-<script src="common.js?v=3"></script>
+<script src="sync.js?v=3"></script>
+<script src="common.js?v=4"></script>
 <script>
 {
 addEventListener('pageshow', e => { if (e.persisted) location.reload() })
@@ -169,17 +169,19 @@ const $ = id => document.getElementById(id)
 const toast = m => { const el = $('toast'); el.textContent = m; el.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('on'), 2000) }
 const copy = async t => { try { await navigator.clipboard.writeText(t); toast('복사했어요. 선생님께 붙여 주세요') } catch (e) { toast('복사가 막혔어요') } }
 
-// part: 1이면 구간 바로 뒤 1분(D4에서 처음 듣는 말로 받아쓰기)
+// part: 1이면 구간 바로 뒤 1분(D4), 2면 그다음 1분(D6). 처음 듣는 말로 받아쓰기. 문장이 든 칸 이름은 PARTS
+// x: 이 날 할 받아쓰기의 part와 단추 이름
 // cap: 자막 상태(none 없음 · sum 요약 쓰는 칸 · dict 빈칸 · show 보임 · blur 흐림), after: 문장이 끝나면(go 이어서 · stop 멈춤 · rep 반복)
 const MODES = {
   1: { k: '자막 없이 듣기', cap: 'none', after: 'go' },
   2: { k: '받아쓰기', cap: 'dict', after: 'stop' },
   3: { k: '동시에 읽기', cap: 'show', after: 'go', pts: true },
-  4: { k: '0.75배속 쉐도잉', cap: 'show', after: 'stop', rate: .75, pts: true },
+  4: { k: '0.75배속 쉐도잉', cap: 'show', after: 'stop', rate: .75, pts: true, x: [1, '쉐도잉', '뒤 1분 받아쓰기'] },
   5: { k: '가리고 쉐도잉', cap: 'blur', after: 'stop' },
-  6: { k: '녹음해서 비교', cap: 'show', after: 'stop' },
+  6: { k: '녹음해서 비교', cap: 'show', after: 'stop', x: [2, '녹음 비교', '그다음 1분 받아쓰기'] },
   7: { k: '1분 요약', cap: 'sum', after: 'go' },
 }
+const PARTS = ['sents', 'more', 'more2']
 const AFTER = { go: '이어서', stop: '멈춤', rep: '반복' }
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`
 const ICON = {
@@ -219,7 +221,7 @@ let sents = []
 const segA = () => part && sents.length ? from(0) : sec(W().a)
 // 마지막 문장이 구간 끝을 조금 넘으면 그 문장까지 듣는다
 const segB = () => Math.max(part ? 0 : sec(W().b), sents[sents.length - 1]?.end ?? 0)
-const loadSents = () => { const d = readS()['w' + week] || blankWeek(); sents = part ? d.more || [] : d.sents }
+const loadSents = () => { const d = readS()['w' + week] || blankWeek(); sents = d[PARTS[part]] || [] }
 const tail = () => readS().tail ?? 1.5
 let tailS = tail()
 const sentEnd = i => sents[i].end ?? (i + 1 < sents.length ? sents[i + 1].start : segB()) + tailS
@@ -260,6 +262,7 @@ window.onYouTubeIframeAPIReady = () => {
     playerVars: { start: segA(), playsinline: 1, rel: 0, cc_load_policy: 0, iv_load_policy: 3 },
     events: {
       onReady: () => { ready = true; P.setPlaybackRate(rate) },
+      onApiChange: () => { try { P.unloadModule('captions') } catch (x) {} },   // 자막이 올라오면 바로 끈다: 받아쓰기 답이 보인다
       onStateChange: e => {
         playing = e.data === 1
         if (playing) { base = 0; try { P.unloadModule('captions') } catch (x) {} }
@@ -403,7 +406,7 @@ function renderText(dir, redo) {
   const text = sents[cur].text, marks = new Set(v.marks[text] || [])
   const res = cap === 'dict' ? dictHits(cur) : null
   // 처음 듣는 뒤 1분에서는 답을 적은 다음에만 들을 포인트를 보여 준다
-  const pts = MODES[mode].pts && (cap !== 'dict' || res) ? pointsIn(W8.map(x => x.w)) : []
+  const pts = (MODES[mode].pts || part) && (cap !== 'dict' || res) ? pointsIn(W8.map(x => x.w)) : []
   const html = W8.map((x, i) => {
     const c = ['w']
     if (cap === 'blur' && !shown.has(i)) c.push('blur')
@@ -436,9 +439,10 @@ const TEXT = () => cap !== 'none' && cap !== 'sum'   // 문장 자막이 있는 
 function renderInfo() {
   const who = sents.slice(0, cur + 1).reverse().find(s => s.who)?.who
   const at = sents.length && TEXT() ? `${cur + 1}/${sents.length}${who ? ' · ' + esc(who) : ''}` : ''
-  $('info').className = mode === 4 ? 'parts' : 'cnt'
-  $('info').innerHTML = mode === 4
-    ? `<button data-part="0" class="${part ? '' : 'on'}" aria-pressed="${!part}">쉐도잉${part ? '' : ' ' + at.split(' ')[0]}</button><button data-part="1" class="${part ? 'on' : ''}" aria-pressed="${!!part}">뒤 1분 받아쓰기${part ? ' ' + at.split(' ')[0] : ''}</button>`
+  const x = MODES[mode].x
+  $('info').className = x ? 'parts' : 'cnt'
+  $('info').innerHTML = x
+    ? `<button data-part="0" class="${part ? '' : 'on'}" aria-pressed="${!part}">${x[1]}${part ? '' : ' ' + at.split(' ')[0]}</button><button data-part="${x[0]}" class="${part ? 'on' : ''}" aria-pressed="${!!part}">${x[2]}${part ? ' ' + at.split(' ')[0] : ''}</button>`
     : `<b>${MODES[mode].k}</b>${at && ' · ' + at}`
   $('bTune').hidden = !sents.length || !TEXT()
 }
@@ -474,7 +478,7 @@ function renderTune() {
   const row = (k, name, t) => `<div><span>${name} ${t}</span><button class="btn" data-t="${k}" data-by="-0.5">−0.5</button><button class="btn" data-t="${k}" data-by="0.5">+0.5</button><button class="btn" data-t="${k}">지금</button></div>`
   $('tune').innerHTML = row('start', '시작', fmt1(sents[cur].start)) + row('end', '끝', (sents[cur].end != null ? '' : '~') + fmt1(sentEnd(cur)))
 }
-// 이 모드의 기본 상태. D4의 뒤 1분은 받아쓰기(1.0배속)로 바뀐다
+// 이 모드의 기본 상태. D4·D6의 뒤 1분은 받아쓰기(1.0배속)로 바뀐다
 const baseOf = () => part ? { cap: 'dict', after: 'stop' } : MODES[mode]
 function setMode(m, p = 0) {
   const moved = p !== part
@@ -536,8 +540,8 @@ $('book').onclick = e => {
     const it = all[+go.dataset.go]
     d.close()
     if (it.n !== week) openWeek(it.n)
-    const has = p => ((readS()['w' + week] || {})[p ? 'more' : 'sents'] || []).some(s => s.text === it.text)
-    if (has(1) ? !part : part) setMode(has(1) ? 4 : mode, has(1) ? 1 : 0)
+    const d8 = readS()['w' + week] || {}, p = Math.max(0, PARTS.findIndex(k => (d8[k] || []).some(s => s.text === it.text)))
+    if (p !== part) setMode([mode, 4, 6][p], p)
     if (cap === 'none' || cap === 'sum') { cap = 'show'; renderText(); renderInfo(); renderRail() }
     const i = sents.findIndex(s => s.text === it.text)
     if (i < 0) { toast('이 문장은 스크립트에서 지워졌어요'); return }
@@ -592,7 +596,7 @@ $('recBar').onclick = e => {
 
 // ---------- 누르기 ----------
 $('modes').onclick = e => { const b = e.target.closest('button'); if (b) { setMode(+b.dataset.d); remember() } }
-$('info').onclick = e => { const b = e.target.closest('[data-part]'); if (b && +b.dataset.part !== part) setMode(4, +b.dataset.part) }
+$('info').onclick = e => { const b = e.target.closest('[data-part]'); if (b && +b.dataset.part !== part) setMode(mode, +b.dataset.part) }
 $('wk').onchange = () => openWeek(+$('wk').value)
 $('bPrev').onclick = () => step(-1)
 $('bNext').onclick = () => step(1)
@@ -639,7 +643,7 @@ $('text').addEventListener('click', e => {
     if (t) copy(`${week}주차 D7 1분 요약:\n${t}`); else toast('요약을 먼저 적어 주세요')
     return
   }
-  if (e.target.id === 'bScore') { copy(`${week}주차 ${part ? 'D4 뒤 1분 받아쓰기' : 'D2'} 정답률 ${dictTotal().pct}% (새 화면, 문장별)\n` + sents.map((s, i) => `${i + 1}. ${vw(week).dict[s.text]}`).join('\n')); return }
+  if (e.target.id === 'bScore') { copy(`${week}주차 ${['D2', 'D4 뒤 1분 받아쓰기', 'D6 그다음 1분 받아쓰기'][part]} 정답률 ${dictTotal().pct}% (새 화면, 문장별)\n` + sents.map((s, i) => `${i + 1}. ${vw(week).dict[s.text]}`).join('\n')); return }
   const b = e.target.closest('.w'); if (!b) return
   const k = +b.dataset.k
   if (b.classList.contains('blank')) return
@@ -680,7 +684,7 @@ $('tune').onclick = e => {
   let v = by ? (k === 'end' ? sentEnd(cur) : s.start) + +by : now() - (k === 'start' ? 0.15 : 0)
   if (k === 'end') v = Math.max(v, s.start + 0.5)
   v = +v.toFixed(2)
-  patchS(all => { const t = all['w' + week]?.[part ? 'more' : 'sents'].find(x => x.text === s.text && x.start === s.start); if (t) t[k] = v })
+  patchS(all => { const t = all['w' + week]?.[PARTS[part]].find(x => x.text === s.text && x.start === s.start); if (t) t[k] = v })
   loadSents(); renderStrip(); renderText(); renderTune()
   // 바뀐 자리를 바로 들려준다
   if (by) seek(k === 'end' ? Math.max(s.start - 0.2, v - 2) : v - 0.2)
